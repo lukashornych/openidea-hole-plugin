@@ -38,6 +38,8 @@ Developer documentation lives in `documentation/developer/` — **read it before
   lifecycle rule; the source of truth for *what* the plugin does
 - [platform](documentation/developer/platform.md) — the OpenIDEA facts the design depends on, measured in the
   spike: web view and PTY bridge, limits, capabilities, what is not available
+- [architecture](documentation/developer/architecture.md) — who owns what, the crates and their modules, the call
+  budget and the host runner, the page ↔ code messages
 - [guidelines](documentation/developer/guidelines.md) — toolchain, Rust and TypeScript conventions, non-negotiable
   rules, testing, git workflow
 - [recipes](documentation/developer/recipes.md) — add a sandbox option, call a new Hole command, extend the fake
@@ -93,7 +95,8 @@ sandbox cannot reach: the developer links the folder (see [development](document
 - `crates/hole-plugin/` — the `cdylib` component: SDK glue only (page message router, host adapters).
 - `web-src/` — the tool window and dialog pages (Vite + Preact + TS); built into `web/`.
 - `tests/fake-hole/hole` — POSIX `sh` script that mimics Hole 2.6.0 (and 2.8.0's `settings resolve`); switches
-  documented in its header. `tests/samples/` — JSON / JSONL samples.
+  documented in its header. `tests/samples/` — JSON / JSONL samples. `tests/protocol/` — page ↔ code message
+  fixtures shared by the Rust and TypeScript tests.
 
 Prefer integration tests against the fake `hole` over mocks. Every bug fix comes with a regression test.
 

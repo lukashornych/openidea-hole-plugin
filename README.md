@@ -33,7 +33,12 @@ Install Plugin from Package File…*. OpenIDEA shows the capabilities the plugin
 OpenIDEA asks you to grant each capability at installation. Optional ones can be refused or revoked later in
 *Settings › Plugins*; the plugin keeps working without them and says what is off.
 
-*None yet: each one is listed here, with the reason, when the feature that needs it is added.*
+| Capability | Required | Why |
+|---|---|---|
+| Run `hole` (`process:hole`) | yes | Runs Hole: `hole start` in the tool window's terminals and `hole list`, `hole settings`, `hole modify` and `hole version` to show and change the sandboxes. Without it the plugin cannot do anything. |
+| Run `git` (`process:git`) | no | Lists the git worktrees of the project for the tool window's project label and for choosing where a favourite starts. Without it the project folder name is shown and no worktrees are offered. |
+
+More capabilities are listed here, with the reason, when the feature that needs them is added.
 
 ## Known limitations
 

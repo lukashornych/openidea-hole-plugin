@@ -10,6 +10,11 @@ publish = false
 
 [workspace.dependencies]
 openidea-plugin = { git = "https://github.com/l0ng-ai/openidea", tag = "v0.1.58" }
+hole-core = { path = "crates/hole-core" }
+# Already in the tree through the SDK. `preserve_order` keeps the key order of a Hole settings file the plugin
+# edits; it also applies to the SDK's own JSON, which only reads and writes its own messages.
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
 
 # Profiles are read from the workspace root only. Same settings as OpenIDEA's official plugins.
 [profile.release]

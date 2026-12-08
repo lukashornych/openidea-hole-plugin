@@ -19,12 +19,14 @@ the [Hole README](https://github.com/lukashornych/hole#readme).
    marked
 2. [Platform](platform.md) — the OpenIDEA facts the design depends on: web view, PTY bridge, limits, capabilities,
    what is not available, and the spike that measured them
-3. [Guidelines](guidelines.md) — toolchain, Rust and TypeScript conventions, non-negotiable rules, testing, git
+3. [Architecture](architecture.md) — who owns what (page, code, `hole-core`), the crates and their modules, the
+   call budget and the host runner, the page ↔ code messages
+4. [Guidelines](guidelines.md) — toolchain, Rust and TypeScript conventions, non-negotiable rules, testing, git
    workflow
-4. [Recipes](recipes.md) — add a sandbox option, call a new Hole command, extend the fake `hole`, add a page
+5. [Recipes](recipes.md) — add a sandbox option, call a new Hole command, extend the fake `hole`, add a page
    message, pre-PR checklist
-5. [Build & release](build-and-release.md) — build, packaging, versioning, CI workflows
-6. [Decision records](../adr/README.md) — why things are the way they are; search before touching an area, write
+6. [Build & release](build-and-release.md) — build, packaging, versioning, CI workflows
+7. [Decision records](../adr/README.md) — why things are the way they are; search before touching an area, write
    one when a change clears the bar in `.claude/rules/adr.md`
 
 ## Repository layout
@@ -41,6 +43,7 @@ web/                           built page (git-ignored)
 dist/plugin.wasm               built component (git-ignored)
 tests/fake-hole/hole           fake Hole CLI (POSIX sh, see development.md)
 tests/samples/                 JSON / JSONL samples: hole-list/, hole-modify/, agent-sessions/
+tests/protocol/                page ↔ code message fixtures, parsed by the Rust and the TypeScript tests
 scripts/                       bootstrap, build, package, version check, ADR index; versions.env
 documentation/developer/       this documentation
 documentation/adr/             architectural decision records (see .claude/rules/adr.md)

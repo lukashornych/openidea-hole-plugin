@@ -67,10 +67,34 @@ implements just enough of Hole 2.6.0: `start`, `list [--json] [--no-gc] [id]`, `
 switched by `FAKE_HOLE_*` environment variables — the full list is in the script's header; read it before writing a
 test. Run it with `sh tests/fake-hole/hole …` (it is not executable in git).
 
-`hole-core` defines a `CliRunner` trait; its tests implement it with `std::process::Command` running the fake
-script, so the real parsing and exit-code handling run end to end without Docker. **Prefer such integration tests
-over mocks.** `hole-plugin` tests use the SDK's `MockHost`: its `on_process` handler gets the arguments and stdin
-only, so a test that needs a `FAKE_HOLE_*` switch sets it in the handler's own `std::process::Command`.
+`hole-core` defines a `CliRunner` trait; its tests run the real clients through `testing::StdCliRunner`
+(`std::process::Command`) against the fake script, so the real parsing and exit-code handling run end to end without
+Docker. **Prefer such integration tests over mocks.** The harness is `testing::FakeHole` in `hole-core` (native only;
+`hole-plugin`'s tests get it through the `testing` feature):
+
+```rust
+let hole = FakeHole::install();               // script copied into a temporary directory, made executable
+hole.put_instance("k3x9a2", "running");       // a running sandbox in its state directory
+hole.set_env("FAKE_HOLE_VERSION", "hole 2.8.0");
+let instances = Hole::new(&hole.runner()).list(None)?;   // runs with exactly the fake's environment
+assert_eq!(hole.calls(), vec!["list --json --no-gc"]);
+```
+
+`hole-plugin` tests use the SDK's `MockHost` for host calls (`.with_capabilities(&["process:hole"])` grants what a
+test needs) and run the router against the fake `hole` through `StdCliRunner`. The mock's `host::start` runs
+nothing, so the host runner is tested only for its plumbing.
+
+### The opt-in real-Hole test
+
+`real_hole` (ignored by default) runs the probe, `hole list --json --no-gc`, `hole settings get` and, with Hole 2.8.0
+or newer, `hole settings resolve` against an installed Hole; it changes nothing but needs a container engine:
+
+```bash
+HOLE_REAL_BINARY=$(command -v hole) cargo test -p hole-core -- --ignored real_hole
+```
+
+Run it when the plugin starts using a new Hole command or option. It cannot run inside a Hole sandbox (no `hole`
+there).
 
 ### Page tests
 

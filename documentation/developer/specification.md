@@ -637,7 +637,11 @@ Form fields:
   user's own value; the preview adds *(Docker-in-Docker enabled by the settings)*. A failed resolve shows nothing
   here.
 - **Libraries** – repeatable rows of host path and `:rw` flag (`--library PATH[:rw]`).
-- **Agent arguments** – free text passed after `--`.
+- **Agent arguments** – free text passed after `--`. For a builtin agent the plugin puts its own arguments before
+  them (the user's may start with a subcommand such as `exec`), unless the user already passes the same one: `codex`
+  gets `--no-alt-screen` (in its default full-screen mode Codex captures the mouse and opens a clicked file link in
+  its own side pane instead of the IDE editor). They show in the command preview, not in the field, and a debug
+  start leaves them out like the user's.
 - **Command preview** – read-only, shows both the *Start* and the *Debug* command exactly as they will be executed,
   updated live. The arguments of [session tracking](#agent-sessions) (the hook folder, `--settings`, `-c hooks…`,
   `--resume`) are not shown: whether a sandbox gets them is decided at start.
@@ -770,6 +774,12 @@ older Hole nothing is resolved and every path behaves as before.
 builds count as supported). For an older Hole it shows the notice "This plugin needs Hole 2.6.0 or newer. Run
 `hole update`." and disables starting sandboxes. When the version cannot be determined, starting stays possible and
 Hole shows its own error in the tab. There is no fallback to parsing terminal output or the `hole list` table.
+When `hole` cannot be run at all, the notice is "Hole could not be run: <the IDE's reason>. Install Hole 2.6.0 or
+newer and allow the plugin to run it (Settings › Plugins › Hole)." and starting is disabled.
+
+> **OpenIDEA:** the last sentence replaces the IntelliJ notice for a Hole that was not found on `PATH`, in
+> `~/.local/bin` or at the configured path: the IDE resolves `hole` for the `process:hole` permission, so a missing
+> program and a refused permission look the same to the plugin, and there is no path setting.
 
 **Stopping.** The plugin stops a sandbox by ending its terminal: the IDE sends SIGHUP to the **process group** of
 `hole start` and SIGKILL to the group if it is still there 1.5 s later. Following Hole's contract for stopping a

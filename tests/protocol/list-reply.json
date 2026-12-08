@@ -1,0 +1,27 @@
+{
+  "hole": 1,
+  "kind": "reply",
+  "id": "2",
+  "ok": true,
+  "instances": [
+    {
+      "instanceId": "r8tq2c",
+      "instanceName": "demo-r8tq2c",
+      "status": "running",
+      "agent": "claude",
+      "profile": "research",
+      "projectPath": "/home/user/demo",
+      "projectName": "demo",
+      "startedAt": "2026-10-21T10:14:03+02:00",
+      "uptimeSeconds": 754,
+      "docker": false,
+      "networks": ["hole-demo-r8tq2c_sandbox"],
+      "settings": ["global(~/.hole/settings.json)", "project"],
+      "settingsFiles": ["/home/user/.hole/settings.json"],
+      "flags": {"debug": true, "rebuild": false, "unrestricted": false, "dumpNetworkAccess": false, "withDocker": false},
+      "pid": 48211,
+      "version": "2.8.0",
+      "runtimeEntryCount": 2
+    }
+  ]
+}

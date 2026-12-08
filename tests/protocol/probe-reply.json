@@ -1,0 +1,7 @@
+{
+  "hole": 1,
+  "kind": "reply",
+  "id": "1",
+  "ok": true,
+  "capability": {"status": "supported", "message": "", "version": "2.8.0"}
+}

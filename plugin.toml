@@ -9,6 +9,14 @@ engines.openidea = "^1.21"
 wasm = "dist/plugin.wasm"
 activation = ["on-view:hole"]
 
+[capabilities]
+required = ["process:hole"]
+optional = ["process:git"]
+
+[capabilities.reasons]
+"process:hole" = "Runs Hole: `hole start` in the tool window's terminals and `hole list`, `hole settings`, `hole modify` and `hole version` to show and change the sandboxes."
+"process:git" = "Lists the git worktrees of the project for the tool window's project label and for choosing where a favourite starts."
+
 [[contributes.views]]
 id = "hole"
 title = "Hole"
