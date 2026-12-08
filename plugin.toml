@@ -1,0 +1,17 @@
+id = "lukashornych.hole"
+name = "Hole"
+version = "0.0.0-dev"
+description = "Run AI coding agents in Hole sandboxes from a tool window: one terminal tab per sandbox."
+authors = ["Lukáš Hornych"]
+license = "Apache-2.0"
+categories = ["ai", "tools"]
+engines.openidea = "^1.21"
+wasm = "dist/plugin.wasm"
+activation = ["on-view:hole"]
+
+[[contributes.views]]
+id = "hole"
+title = "Hole"
+location = "bottom"
+web = "web/index.html"
+header = "none"

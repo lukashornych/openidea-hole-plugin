@@ -1,0 +1,5 @@
+{"timestamp":"2026-11-30T10:00:00.000Z","type":"session_meta","payload":{"id":"019ad3c1-1111-7222-8333-444455556666","timestamp":"2026-11-30T10:00:00.000Z","cwd":"/home/user/project","originator":"codex_exec","cli_version":"0.172.0","source":"exec","git":{"commit_hash":"abc1234","branch":"main","repository_url":"https://example.invalid/repo.git"},"history_mode":"paginated"}}
+{"timestamp":"2026-11-30T10:00:00.100Z","type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"<permissions instructions>sandbox</permissions instructions>"}]}}
+{"timestamp":"2026-11-30T10:00:00.200Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>\n  <cwd>/home/user/project</cwd>\n</environment_context>"}]}}
+{"timestamp":"2026-11-30T10:00:00.300Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Add a health check endpoint"}]}}
+{"timestamp":"2026-11-30T10:00:01.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Sure."}]}}

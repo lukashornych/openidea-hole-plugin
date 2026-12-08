@@ -1,0 +1,3 @@
+{"type":"user","cwd":"/home/user/project","message":{"role":"user","content":"<command-name>/clear</command-name>\n<command-message>clear</command-message>"}}
+{"type":"user","cwd":"/home/user/project","gitBranch":"main","message":{"role":"user","content":[{"type":"text","text":"Write the release notes"}]}}
+{"type":"agent-name","agentName":"Release notes"}

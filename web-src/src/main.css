@@ -1,0 +1,16 @@
+/* The IDE sets the colours and fonts through --openidea-* variables on the frame's root. */
+body {
+  margin: 0;
+  background: var(--openidea-bg);
+  color: var(--openidea-fg);
+  font-family: var(--openidea-font-ui, sans-serif);
+  font-size: var(--openidea-font-size, 13px);
+}
+
+.title {
+  margin: 0;
+  padding: 8px 12px;
+  min-height: var(--openidea-corner-inset-height, 0px);
+  padding-right: var(--openidea-corner-inset-width, 0px);
+  font-size: inherit;
+}

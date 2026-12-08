@@ -1,0 +1,56 @@
+# Verifies dev branch integrity and pull requests targeting dev
+
+name: Dev
+
+on:
+  push:
+    branches:
+      - dev
+  pull_request:
+    branches:
+      - dev
+
+concurrency:
+  group: ${{ github.head_ref || github.ref_name }}  # for the same branch (dev or PR)
+  cancel-in-progress: true        # run only one workflow at a time (cancel the previous)
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify (lint, test and build)
+    runs-on: ubuntu-latest
+    env:
+      LC_ALL: C.UTF-8
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Check ADR index
+        run: scripts/generate-adr-index.sh --check
+
+      - name: Check pinned versions
+        run: scripts/check-versions.sh
+
+      - name: Setup toolchain
+        uses: ./.github/actions/setup-toolchain
+
+      - name: Rust format
+        run: cargo fmt --all --check
+
+      - name: Rust lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Rust tests
+        run: cargo test --locked
+
+      - name: Page lint, tests and build
+        run: |
+          pnpm -C web-src install --frozen-lockfile
+          pnpm -C web-src lint
+          pnpm -C web-src test
+          pnpm -C web-src build
+
+      - name: Build and check the plugin
+        run: scripts/build.sh

@@ -1,0 +1,12 @@
+Hole plugin for OpenIDEA
+Copyright 2026 Lukáš Hornych
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product bundles the following third-party software into its web page (web/), built from source
+from the npm registry:
+
+- Preact (https://preactjs.com) — MIT License, Copyright (c) 2015-present Jason Miller
+
+Markup and styles copied from OpenIDEA (https://github.com/l0ng-ai/openidea, Apache License 2.0) are
+listed here when they are added.

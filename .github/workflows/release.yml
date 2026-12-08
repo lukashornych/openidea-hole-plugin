@@ -1,0 +1,96 @@
+# Builds and releases a new public version of the plugin and puts it into `Releases` section of GitHub
+
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.ref_name }}   # for the same branch
+  cancel-in-progress: false       # never cancel a release in progress, queue the next one instead
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build and release
+    runs-on: ubuntu-latest
+    env:
+      LC_ALL: C.UTF-8
+
+    permissions:
+      # write permission is required to create a github release
+      contents: write
+      # read permission is required for release-drafter to collect merged pull requests into release notes
+      pull-requests: read
+
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve new release version
+        id: release_version
+        uses: codacy/git-version@2.7.1
+        with:
+          tool-version: 2.7.1
+          release-branch: main
+          dev-branch: dev
+          prefix: 'v'
+          minor-identifier: '/feat(?:\\([^)]+\\))?:/'
+          major-identifier: '/(?:BREAKING CHANGE|[a-z]+(?:\\([^)]+\\))?!:)/'
+
+      - name: Strip version prefix
+        id: plugin_version
+        env:
+          VERSION: ${{ steps.release_version.outputs.version }}
+        run: echo "version=${VERSION#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup toolchain
+        uses: ./.github/actions/setup-toolchain
+
+      - name: Tests
+        run: |
+          cargo test --locked
+          pnpm -C web-src install --frozen-lockfile
+          pnpm -C web-src test
+
+      # plugin.toml stays 0.0.0-dev; the package gets the release version (scripts/build.sh --release-version)
+      - name: Write the signing key
+        id: signing
+        env:
+          OPENIDEA_SIGNING_KEY: ${{ secrets.OPENIDEA_SIGNING_KEY }}
+          PUBLISHER: ${{ vars.OPENIDEA_PUBLISHER || 'lukashornych' }}
+        run: |
+          if [ -n "$OPENIDEA_SIGNING_KEY" ]; then
+            umask 077
+            printf '%s' "$OPENIDEA_SIGNING_KEY" > "$RUNNER_TEMP/publisher.key"
+            echo "args=--key $RUNNER_TEMP/publisher.key --publisher $PUBLISHER" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and pack the plugin
+        run: scripts/package.sh "${{ steps.plugin_version.outputs.version }}" ${{ steps.signing.outputs.args }}
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/publisher.key"
+
+      - name: Create release
+        id: create_release
+        uses: release-drafter/release-drafter@v6
+        with:
+          version: ${{ steps.release_version.outputs.version }}
+          publish: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload plugin package to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >
+          gh release upload "${{ steps.create_release.outputs.tag_name }}"
+          "build/lukashornych.hole-${{ steps.plugin_version.outputs.version }}.oiplugin"

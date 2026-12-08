@@ -1,0 +1,14 @@
+.idea
+
+# Rust build output
+target/
+
+# Built plugin: the component, the page, packages
+dist/
+web/
+build/
+*.oiplugin
+
+# pnpm (the store lands in the repository when it is a separate mount, e.g. inside a Hole sandbox)
+node_modules/
+.pnpm-store/

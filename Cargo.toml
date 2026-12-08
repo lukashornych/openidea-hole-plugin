@@ -1,0 +1,20 @@
+[workspace]
+resolver = "3"
+members = ["crates/hole-core", "crates/hole-plugin"]
+
+[workspace.package]
+version = "0.0.0-dev"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+openidea-plugin = { git = "https://github.com/l0ng-ai/openidea", tag = "v0.1.58" }
+
+# Profiles are read from the workspace root only. Same settings as OpenIDEA's official plugins.
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"

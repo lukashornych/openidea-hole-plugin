@@ -1,0 +1,22 @@
+{
+  "name": "openidea-hole-plugin-web",
+  "private": true,
+  "version": "0.0.0-dev",
+  "type": "module",
+  "description": "The Hole tool window page; `pnpm build` writes it to ../web.",
+  "scripts": {
+    "lint": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "jsdom": "^31.0.1",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

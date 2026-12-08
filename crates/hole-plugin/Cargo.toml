@@ -1,0 +1,13 @@
+[package]
+name = "hole-plugin"
+description = "The OpenIDEA Hole plugin's component (wasm32-wasip2): glue between the host and hole-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+openidea-plugin.workspace = true

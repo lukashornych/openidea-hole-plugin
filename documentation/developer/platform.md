@@ -1,0 +1,145 @@
+# OpenIDEA platform
+
+The OpenIDEA facts the plugin's design depends on. They were read in OpenIDEA's source at tag `v0.1.58` (plugin API
+1.21; paths below are relative to `$OSS_PROJECT_PATH/openidea`) and measured by the [spike](#spike) on 2026-12-08.
+When a newer OpenIDEA changes one of them, update this document and the code together.
+
+## Plugin model
+
+- **Code:** a WebAssembly component (Rust → `wasm32-wasip2`, WASI p2) run by wasmtime. Each plugin has its own store:
+  no preopened directories, no environment, no network, no inherited stdio — only clocks, randomness and the host
+  functions its capabilities allow.
+- **Activation and reclaim:** the code is instantiated on its first event (`on-view:hole` here). An instance unused
+  for **5 minutes is reclaimed**: its memory is lost; storage and files survive. Keep nothing in memory that cannot
+  be rebuilt.
+- **One thread, queued calls:** a plugin runs one call at a time; every message waits for the previous call.
+- **Call budgets:** 5 s of wall clock for commands, activation and messages, 60 s inside `host::begin_task`; a fuel
+  budget of about 5·10⁹ instructions per call; 256 MiB of linear memory. A call that exceeds a limit crashes the
+  instance; three crashes in a row mark the plugin *Failed* until it is reloaded.
+- **Blocking prompts do not count against the 5 s:** `confirm`, `pick` and `pick_directory` answered after 9–23 s
+  returned normally (spike item 5).
+- **`on-schedule` is at least 60 s**, so any faster timer (the `hole list` poll) lives in the page.
+
+## Web views and dialogs
+
+- **The tool window is a web page** (`[[contributes.views]] web = "web/index.html"`) in an
+  `<iframe sandbox="allow-scripts">` with an opaque origin: no network, no cookies or storage, no IDE API, only the
+  package's own files by relative URL (Vite `base: "./"`). `header = "none"` lets the page draw its own top bar
+  (corner insets in `--openidea-corner-inset-width/-height`).
+- **No UI toolkit:** the IDE gives the frame only the theme — `data-theme` and `--openidea-*` CSS variables. Buttons,
+  inputs, tabs, popups and tables are the page's own.
+- **Messages:** `openidea.postMessage` / `onMessage` in the page, `ViewEvent::Message` / `host::post_view_message`
+  in the code. The same channel carries the host's own protocols keyed by `op` (`pty-*`, `open-log-tab`, …).
+- **Dialogs** (`[[contributes.dialogs]]`, API 1.18) are web pages in a modal IDE dialog; `popup = true` (API 1.21)
+  makes a lightweight popup **centred** in the window (not anchored to a widget) that closes on a click outside.
+  The code opens one with `host::reveal_view(id)`; it works from a web-view message (spike item 5).
+- **Dialogs stack:** a popup can be revealed from an open modal dialog and a dialog from an open popup; both stay
+  open, and Escape closes the top one (item 11).
+- **Hiding the tool window keeps the page** and its PTYs; **moving it to another side reloads the page** and ends
+  every PTY (item 6).
+- **Escape** in a focused terminal reaches the page and does not leave the tool window (item 4).
+
+### Messages
+
+A plugin message of 4 Mi UTF-16 units arrives whole in both directions, page → code and code → page, in a few
+milliseconds (item 10). No cap was found up to 4 Mi; the documented 2 Mi limit applies to the PTY bridge's messages.
+A pasted image of a few MiB fits one message.
+
+## PTY bridge
+
+A web page can own interactive PTYs (API 1.3): `pty-spawn {sessionId, program, args, env, cols, rows}`,
+`pty-input`, `pty-resize`, `pty-kill`, `pty-ack`; the host answers `pty-data {data, sequence}`, `pty-exit {exitCode}`
+and `pty-error {error}` (`src/features/plugins/views/ptyBridge.ts`).
+
+- **The program** needs a `process:<program>` grant and runs as the approved file, never a fresh `PATH` lookup. The
+  working directory is always the window's trusted project root; the project path stays an argument.
+- **Environment:** `env` only adds variables; an inherited name is refused. `TERM` is **not** in the environment,
+  so the plugin adds `TERM=xterm-256color` (item 7). Children get the IDE's environment plus the login shell's,
+  read at IDE start and on *File › Reload Environment*.
+- **At most 8 sessions per plugin per window**, pending spawns included; 256 arguments of 4 KiB; 64 added variables.
+- **`pty-kill`** sends a hangup to the process group and a kill 1.5 s later. **The page gets no `pty-exit` for a
+  killed session**: the bridge drops the session at once (`stop`). A `hole start` killed this way is torn down by
+  Hole in about 2 s (`stopping`, then gone from `hole list`, item 1).
+- **A normal exit is reported** with `pty-exit {exitCode}` after the remaining output (item 9: `exit` → `0`).
+- **Output flow:** the bridge queues everything the program writes and hands the page one chunk at a time, the next
+  after the page's `pty-ack`. It never slows the program down: when more than **256 Ki UTF-16 units** are queued it
+  ends the session with `pty-error: PTY output limit exceeded`. The drain rate is one chunk per page round trip, so
+  acknowledging on receipt does not prevent it: `seq 1 6000000` ended after ~20 000 lines, while `ls -laR /usr`,
+  an image build and an agent ran fine (item 2). Accepted as a known limitation.
+- **Resets without notice:** every PTY of the page ends, with nothing sent to the page, when the plugin's path,
+  version, enabled flag, **status** or capabilities change, when the window switches project, or when the frame
+  unmounts or reloads (`src/features/plugins/views/WebView.tsx`, `pluginKey` → `resetPtys`). The status changes on
+  an **idle reclaim** (*Active* → *Inactive*, `crates/ide-host/src/plugins/mod.rs`, `reclaim`), on a **crash** of the
+  instance — a panic, a trap or an exceeded call budget (`reap`, the same transition) — and on the next activation. Measured: with no call to the code, a running shell died exactly 5 minutes after the last call; with a
+  call every 60 s it kept running (item 12).
+
+**Consequences for the plugin:** a crash of the code ends every sandbox, so the code never panics on input and runs
+anything that may take long inside `host::begin_task`; while any PTY lives, the page calls the code at least every few minutes (the
+`hole list` poll every 1–10 s does); it calls the code before its first `pty-spawn`, so activation happens before
+any PTY exists; and it learns that a session ended from its own `pty-kill`, a `pty-exit`, or the instance
+disappearing from `hole list` — never from `pty-exit` alone.
+
+## Capabilities
+
+- The user grants every capability at installation (or when a new version asks for more); optional ones can be
+  refused and revoked later. A gated call without its capability returns `Error::Denied("<capability>")`.
+- `[capabilities.reasons]` (API 1.19): *Settings › Plugins › <plugin> › Permissions* shows the IDE's description and
+  below it *The plugin says:* with the plugin's sentence (item 8).
+- **`process:<program>`** resolves the program on the login shell's `PATH` and pins its content hash; a replaced
+  binary (after `hole update`) is refused until the user approves it again. The permissions page shows the resolved
+  path, a scope and *Choose executable…* / *Reset executable*. **A grant for a program that does not exist is still
+  shown as granted, with no path** (`process:xdg-open` on macOS, item 8): running it fails, so the plugin treats that
+  failure like a missing grant.
+- `openidea-plugin check` accepts the manifest with all capabilities the plugin plans to ask for: `process:hole`,
+  `project.read`, `storage` (required); `process:git`, `process:open`, `process:xdg-open`, `process:mkdir`,
+  `process:rm`, `project.write`, `editor.read`, `editor.write`, `fs.read:~/.hole`, `fs.write:~/.hole`,
+  `fs.read:~/.claude`, `fs.read:~/.codex`, `clipboard` (optional).
+
+## Files
+
+- **`fs::plugin_dir()`** is the plugin's private directory (owner-only), readable and writable without any `fs.*`
+  grant, kept across reclaim, reload and restart, removed on uninstall. On macOS it is
+  `~/Library/Application Support/ai.l0ng.openidea/plugins/.data/<plugin id>/files` — **with a space**.
+- **The `fs` API cannot create a directory or delete anything.** `mkdir -p` through `process:mkdir` creates a folder
+  there in tens of milliseconds and `rm -rf` through `process:rm` removes it (item 9).
+- **A folder there works as `hole start --library "<dir>:/tmp/…"`**, passed as one argument despite the space: a file
+  written into it was readable inside the sandbox (item 9).
+- Files outside the open projects need static `fs.read:<dir>` / `fs.write:<dir>` grants; writes are atomic and
+  refused while an editor holds unsaved changes. `editor::open` takes project files only, and `host::open_url` only
+  `http(s)`; a file outside the project is opened with the system's opener under a `process:` grant.
+
+## Clipboard
+
+- **Image paste:** ⌘V in the focused terminal fires the page's DOM `paste` event with the image as a file item
+  (`image/png`, item 3). `navigator.clipboard.read()` from a button is refused (`NotAllowedError`), even with the
+  `clipboard` capability.
+- Writing to the clipboard (`host::copy_to_clipboard`) needs the `clipboard` capability.
+
+## Not available
+
+- Non-modal plugin windows (Network and Libraries are modal dialogs).
+- Popups anchored to a widget (plugin popups open centred).
+- Opening files outside the project in the IDE editor; deleting files through the `fs` API.
+- Tabs of a tool window created at run time (the page draws its own); split panes for plugin views.
+- Backpressure on PTY output, and a notification when the host ends a PTY on its own.
+
+## Spike
+
+The spike was a throw-away plugin package with a test page (xterm.js terminal, buttons for each question, an
+on-screen log) and minimal code answering its probes. It ran on 2026-12-08 on a macOS host with OpenIDEA 0.1.58 and
+Hole 2.8.0; the decision was *go*.
+
+| # | Question | Result |
+|---|---|---|
+| 1 | `pty-spawn` of `hole start` from the bottom web view; resize; `pty-kill` and teardown | **go.** The agent ran and redrew on resize. After `pty-kill` (10:41:42.4) the page got no message; `hole list` showed the instance `stopping` at 10:41:43.5 and gone at 10:41:44.2. |
+| 2 | Does acknowledging on receipt keep a burst under the output limit? | **No — accepted limitation.** `seq 1 6000000` in a debug shell ended at line ~20 318 with *PTY output limit exceeded* and the sandbox died. `ls -laR /usr` ran to the prompt. IDE web process before the test: ~401 MB. |
+| 3 | Does the DOM `paste` event deliver an image? | **go.** `paste event: types ["Files"], items file:image/png (81504 bytes)`. `navigator.clipboard.read()`: `NotAllowedError`. |
+| 4 | Does Escape in the focused terminal stay with the page? | **go.** 3 × 3 presses reached xterm.js (9 of 9); no blur, the tool window stayed open. |
+| 5 | Can a web-view message call `reveal`, `pick`, `confirm`, `notify`, `pick_directory`? | **go.** All worked; `confirm` answered after 9 147 ms, `pick` after 10 219 ms (label and grey description), `pick_directory` after 22 717 ms (native dialog), no crash. A declared command gave the same (`confirm` after 9 269 ms). |
+| 6 | Do PTYs survive hiding / moving the tool window? | **Hide: yes** (same page, the shell answered). **Move: no** — the page reloaded and its PTYs ended. |
+| 7 | Is `TERM` already in the PTY environment? | **No.** `env {TERM: "xterm-256color"}` was accepted (an inherited name would be refused); `hole version` exited 0, as did the control variable. |
+| 8 | Does `openidea-plugin check` accept the planned capabilities? | **go.** All 16 accepted; reasons shown under *The plugin says:*; `process:xdg-open` on macOS granted with no resolved path. |
+| 9 | Does a `plugin_dir()` folder made with `process:mkdir` work as `--library <dir>:/tmp/hole-idea-paste`? | **go.** Created in 37 ms (path with a space), mounted, marker file read in the sandbox; `exit` → `pty-exit 0`; `rm -rf` → status 0. |
+| 10 | How large can a plugin message be? | **go.** 256 Ki to 4 Mi arrived whole both ways in 0–16 ms of code time. |
+| 11 | Can a dialog be revealed while another plugin dialog is open? | **Yes, both ways**; Escape closes the top one. |
+| 12 | Does an idle reclaim kill the page's PTYs? | **Yes — mitigated.** With no call, a shell died 5 minutes after the last call (11:45:11 → 11:50:10), silently; with a call every 60 s it kept running. Found when the first run of item 1 died mid-build 5 minutes after the page's only call. |

@@ -1,0 +1,62 @@
+# Hole plugin for OpenIDEA
+
+Start, manage and switch between [Hole](https://github.com/lukashornych/hole) sandboxes directly from
+[OpenIDEA](https://github.com/l0ng-ai/openidea).
+
+> **Status: in development.** The plugin installs and shows an empty *Hole* tool window; the features below arrive
+> milestone by milestone. A [plugin for JetBrains IDEs](https://github.com/lukashornych/jetbrains-ide-hole-plugin)
+> with the same behaviour exists already.
+
+## What is it and why?
+
+[Hole](https://github.com/lukashornych/hole) runs AI agents — Claude Code, Gemini CLI, Codex CLI or your own — in
+isolated Docker sandboxes, with network access limited to what you allow and project files mounted with
+exclusions. It is a CLI tool: you start a sandbox with `hole start claude .` in a terminal.
+
+This plugin gives Hole a home in the IDE: a *Hole* tool window where each tab is one running sandbox with its own
+terminal, a dialog to start sandboxes with their options, favourites, links to Hole's settings files and an editor
+for the sandbox's network access.
+
+## Requirements
+
+- OpenIDEA 0.1.58 or newer (plugin API 1.21)
+- Hole 2.6.0 or newer on your login shell's `PATH` (2.8.0 or newer for session tracking)
+- macOS or Linux (Hole needs Unix process groups)
+
+## Installation
+
+Download the `.oiplugin` file of the latest [release](../../releases) and install it with *Settings › Plugins ›
+Install Plugin from Package File…*. OpenIDEA shows the capabilities the plugin asks for before it installs anything.
+
+## Capabilities
+
+OpenIDEA asks you to grant each capability at installation. Optional ones can be refused or revoked later in
+*Settings › Plugins*; the plugin keeps working without them and says what is off.
+
+*None yet: each one is listed here, with the reason, when the feature that needs it is added.*
+
+## Known limitations
+
+These come from OpenIDEA's plugin platform; the plugin cannot work around them.
+
+- **Stopping a sandbox** ends its terminal at once (the program gets a hangup, then a kill 1.5 s later). Hole
+  finishes the teardown in the background; there is no *Stopping…* state in the tab and no *Force Stop*.
+- **All sandboxes end** when the plugin is reloaded or updated, its permissions change, the window switches project,
+  the tool window's page reloads or the *Hole* tool window is moved to another side. Hiding the tool window keeps
+  them running.
+- **After every `hole update`** OpenIDEA asks you to approve the `hole` program again (it pins the binary's content).
+- **At most 8 sandboxes** run per IDE window.
+- **The shell environment is read when OpenIDEA starts.** After changing your shell profile (for example a new API
+  key), run *File › Reload Environment* before starting a sandbox.
+- **A very fast burst of output** (more than 256 Ki characters faster than the tool window can take them, such as
+  `cat` of a large file in a debug shell) ends the sandbox. Ordinary output, image builds and agents are not
+  affected.
+
+## Contributing
+
+Developer documentation is in [`documentation/developer/`](documentation/developer/index.md); start with
+[development](documentation/developer/development.md).
+
+## License
+
+[Apache License 2.0](LICENSE). Third-party notices: [NOTICE](NOTICE).

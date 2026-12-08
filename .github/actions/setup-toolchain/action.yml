@@ -1,0 +1,56 @@
+name: Setup toolchain
+description: Installs the pinned Rust (+ wasm32-wasip2), Node.js, pnpm and the openidea-plugin tool (scripts/versions.env)
+
+runs:
+  using: composite
+  steps:
+    - name: Read pinned versions
+      id: versions
+      shell: bash
+      run: |
+        source scripts/versions.env
+        {
+          echo "rust=$RUST_VERSION"
+          echo "node=$NODE_VERSION"
+          echo "pnpm=$PNPM_VERSION"
+          echo "openidea=$OPENIDEA_TAG"
+        } >> "$GITHUB_OUTPUT"
+
+    # rustup reads rust-toolchain.toml (version, components, wasm32-wasip2 target)
+    - name: Setup Rust
+      shell: bash
+      run: rustup show active-toolchain || rustup toolchain install
+
+    - name: Cache Cargo
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          target
+        key: cargo-${{ runner.os }}-${{ steps.versions.outputs.rust }}-${{ hashFiles('Cargo.lock') }}
+        restore-keys: cargo-${{ runner.os }}-${{ steps.versions.outputs.rust }}-
+
+    - name: Setup pnpm
+      uses: pnpm/action-setup@v4
+      with:
+        version: ${{ steps.versions.outputs.pnpm }}
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ steps.versions.outputs.node }}
+        cache: pnpm
+        cache-dependency-path: web-src/pnpm-lock.yaml
+
+    # The release attaches a prebuilt tool for Linux x64, so CI need not compile it
+    - name: Install openidea-plugin
+      shell: bash
+      env:
+        TAG: ${{ steps.versions.outputs.openidea }}
+      run: |
+        mkdir -p "$HOME/.local/bin"
+        curl -fsSL "https://github.com/l0ng-ai/openidea/releases/download/$TAG/openidea-plugin-linux-x86_64.gz" \
+          | gunzip > "$HOME/.local/bin/openidea-plugin"
+        chmod +x "$HOME/.local/bin/openidea-plugin"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"

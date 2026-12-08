@@ -1,0 +1,101 @@
+# Development environment
+
+## Prerequisites
+
+The pinned versions live in `scripts/versions.env` (`RUST_VERSION`, `NODE_VERSION`, `PNPM_VERSION`,
+`OPENIDEA_TAG`); they follow OpenIDEA's own `mise.toml` at the tag the plugin builds against.
+
+- **Rust** through [rustup](https://rustup.rs). `rust-toolchain.toml` selects the pinned version with `rustfmt`,
+  `clippy` and the `wasm32-wasip2` target; rustup installs it on the first `cargo` call.
+- **Node.js** and **pnpm** at the pinned versions (official installers, mise or nvm).
+- **`openidea-plugin`** (OpenIDEA's plugin tool: `check`, `pack`, `link`) for building a checked package:
+  `cargo install --locked --git https://github.com/l0ng-ai/openidea --tag v0.1.58 ide-host --bin openidea-plugin`.
+  Without it `scripts/build.sh` builds but skips the check; Linux x64 can use the prebuilt
+  `openidea-plugin-linux-x86_64.gz` of the OpenIDEA release instead.
+- **`OSS_PROJECT_PATH`** set to the directory holding this repository and its siblings
+  `jetbrains-ide-hole-plugin`, `openidea` and `hole` (the reference implementation and the sources the
+  documentation points to).
+- **OS:** macOS or Linux.
+- **Hole** 2.6.0 or newer and a container runtime — only for trying the plugin in OpenIDEA and for the opt-in
+  real-binary test. The regular tests need neither.
+
+`scripts/bootstrap.sh` checks all of this on a host machine, adds what rustup, pnpm and cargo can add on their own
+(toolchain, target, `pnpm install` in `web-src/`, `openidea-plugin`) and says how to install the rest. It is
+idempotent and prints what it changed.
+
+### Developing inside a Hole sandbox
+
+`.hole/settings.json` prepares a sandbox started with `hole start claude .` in this repository:
+
+- the three sibling checkouts are mounted read-only at their own host paths, through `$OSS_PROJECT_PATH` — set it in
+  the shell that runs `hole start` (a missing sibling is skipped with a warning);
+- `.hole/setup.d/*.sh` bake Rust, Node.js, pnpm, `openidea-plugin` and the SDK's git checkout into the image (the
+  image build has the host's network; the scripts repeat the pinned versions, `scripts/check-versions.sh` compares
+  them with `scripts/versions.env`);
+- the network allows crates.io, `github.com` (the SDK's git dependency) and the npm registry. When a build fails to
+  download something, add the host there rather than starting the sandbox with `-u`.
+
+The first start asks you to trust the project settings (libraries, setup hooks, network). Changing a setup script
+rebuilds the image at the next start.
+
+Inside the sandbox pnpm keeps its store in `.pnpm-store/` at the repository root (the repository is a separate
+mount), and `node_modules` holds Linux binaries: do not run `pnpm` on the host in the same checkout without deleting
+`web-src/node_modules` first.
+
+## Commands
+
+```bash
+cargo test                      # Rust tests, native (LC_ALL=C.UTF-8 when the locale is not UTF-8)
+cargo clippy --all-targets -- -D warnings
+cargo fmt --all
+pnpm -C web-src install
+pnpm -C web-src test            # page tests: vitest + jsdom
+pnpm -C web-src lint            # TypeScript type check
+scripts/build.sh                # page -> web/, component -> dist/plugin.wasm, `openidea-plugin check .`
+scripts/package.sh 1.2.3        # build/lukashornych.hole-1.2.3.oiplugin (see build-and-release.md)
+scripts/generate-adr-index.sh   # regenerate the ADR index (--check only verifies it)
+scripts/check-versions.sh       # pinned versions repeated in .hole/setup.d and rust-toolchain.toml
+```
+
+## Tests
+
+### The fake `hole` script
+
+Tests that involve Hole run against `tests/fake-hole/hole`, a POSIX shell script copied from the IntelliJ plugin that
+implements just enough of Hole 2.6.0: `start`, `list [--json] [--no-gc] [id]`, `settings get|create`, `modify` and
+`version`, plus Hole 2.8.0's `settings resolve`. Its state lives in `$FAKE_HOLE_STATE_DIR`, and its behaviour is
+switched by `FAKE_HOLE_*` environment variables — the full list is in the script's header; read it before writing a
+test. Run it with `sh tests/fake-hole/hole …` (it is not executable in git).
+
+`hole-core` defines a `CliRunner` trait; its tests implement it with `std::process::Command` running the fake
+script, so the real parsing and exit-code handling run end to end without Docker. **Prefer such integration tests
+over mocks.** `hole-plugin` tests use the SDK's `MockHost`: its `on_process` handler gets the arguments and stdin
+only, so a test that needs a `FAKE_HOLE_*` switch sets it in the handler's own `std::process::Command`.
+
+### Page tests
+
+`pnpm -C web-src test` runs vitest with jsdom: state machines, models, parsers and the protocol fixtures. xterm.js
+itself is not tested; handlers on top of it are tested on recorded escape sequences.
+
+### Test data
+
+Test data must be anonymised: no real user paths, user names or customer project names. Use generic values such as
+`/home/user/project`. The samples in `tests/samples/` are copied from the IntelliJ plugin and synthetic.
+
+## Trying the plugin in OpenIDEA
+
+OpenIDEA runs on the host; a sandbox cannot reach it. Build in the repository (`scripts/build.sh`; `dist/` and
+`web/` are platform-independent, so a build made in the sandbox works on the host), then link the folder once:
+
+- with the tool: `openidea-plugin link "$OSS_PROJECT_PATH/openidea-hole-plugin"`;
+- without it: add the folder's absolute path to the `paths` array of `links.json` in OpenIDEA's plugins directory
+  (`~/Library/Application Support/ai.l0ng.openidea/plugins/links.json` on macOS, or
+  `$OPENIDEA_PLUGINS_DIR/links.json`), creating `{ "paths": [ "<folder>" ] }` when the file does not exist.
+
+Then *Settings › Plugins › Reload* and grant the capabilities. After a rebuild, *Reload* picks up a changed
+manifest; when the version in `plugin.toml` did not change, toggle the plugin off and on to reload its page.
+`host::log` lines go to the IDE log (*Help › Show Log*), debug lines with `RUST_LOG=info,ide_plugin=trace`.
+
+Things worth checking by hand after UI changes: light and dark theme, a sandbox start, stop and restart, the
+header's Apply, the Network and Libraries dialogs, image paste with a screenshot on the clipboard, OSC 52 copy
+(`printf '\e]52;c;%s\a' "$(printf 'žluťoučký' | base64)"` in a debug shell), a path link, session resume.

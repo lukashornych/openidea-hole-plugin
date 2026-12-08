@@ -1,0 +1,103 @@
+# Guidelines
+
+## Toolchain
+
+- **Rust** (edition 2024), version pinned in `rust-toolchain.toml` and `scripts/versions.env`; the component is
+  built for `wasm32-wasip2` (no `cargo-component`, no `wasm-tools`).
+- **OpenIDEA plugin API `^1.21`** (`engines.openidea` in `plugin.toml`) and the Rust SDK from the git tag
+  `v0.1.58`. Only released API: read the plugin reference, WIT and SDK at that tag
+  (`git -C "$OSS_PROJECT_PATH/openidea" show v0.1.58:<path>`), never at `main`. Moving to a newer API raises
+  `engines.openidea`, the tag in `Cargo.toml`, `OPENIDEA_TAG` and the setup hooks together.
+- **No `ide.commands` capability** (it runs any IDE action and is a hard sell in review).
+- **Node.js and pnpm** at the pinned versions; the page is TypeScript (strict) with Preact, built by Vite.
+- **Supported Hole:** 2.6.0 or newer. A feature that needs a newer Hole raises the minimum version, the README and
+  the specification in the same change — unless the feature can be off with an older Hole: then it gets its own
+  version gate (like `hole settings resolve`, 2.8.0) and every path behaves as before below it.
+
+### Dependencies
+
+Minimal: every new crate or npm package needs a reason in the PR. The page is built from source in this repository
+(marketplace rule: no bundled minified code); third-party code bundled into the page is listed in `NOTICE` with its
+licence. Markup or CSS copied from OpenIDEA's own components keeps its licence and goes into `NOTICE` too.
+
+## Design rules
+
+- **The page owns the sandboxes.** PTY sessions belong to the frame that spawned them, so the tab list, each tab's
+  state machine, the terminals and the poll timer live in the tool window page. The plugin code is a **stateless
+  worker** answering the page's requests; the host may reclaim it after 5 idle minutes.
+- **Keep the code alive and never trust `pty-exit` alone.** While any PTY lives, the page calls the code at least
+  every few minutes (the `hole list` poll does) and calls it before its first `pty-spawn`; a status change of the
+  plugin (reclaim, crash, activation, reload) resets every PTY without telling the page — so the code never panics
+  and keeps within its call budget. A session ended by `pty-kill` or by
+  the host sends nothing: the page learns the end from its own kill or from `hole list`. See
+  [platform](platform.md#pty-bridge).
+- **Calls are serialised.** One plugin instance runs one call at a time; CLI calls get explicit timeouts, anything
+  that may exceed 5 s runs inside `host::begin_task`, and the page never sends a new poll while the previous one is
+  unanswered.
+- **Blocking host prompts** (`pick`, `confirm`, `pick_directory`) hold the plugin's only thread: use them only from a
+  call the user started and that does nothing else; prefer in-page UI for anything shown while sandboxes run.
+- **Plugin messages never use `op`** — the page channel also carries the host's own protocols keyed by `op`. Every
+  plugin message is `{ "hole": 1, "kind": "request" | "reply" | "event", "id"?, "type", … }`; the types are defined
+  once in Rust (`serde`) and mirrored in TypeScript, and both test the same fixture files.
+
+## Rust conventions
+
+- Pure logic goes into `hole-core` (no SDK, native tests); `hole-plugin` only adapts it to the host.
+- Value types are plain structs with `serde`, parsed leniently (unknown fields ignored, missing ones defaulted).
+- Errors are typed (`thiserror`-style enums are fine once the dependency has a reason); never `unwrap` on input from
+  Hole, the page or the file system.
+- `cargo fmt` and `cargo clippy -- -D warnings` are clean.
+
+## TypeScript conventions
+
+- Strict mode; no `any` in new code except at the JSON boundary, where it is narrowed at once.
+- Decisions (what is shown, enabled, which text) live in DOM-free models tested with vitest; components render the
+  model and forward events.
+- The page uses only the `--openidea-*` CSS variables for colours and fonts, so it follows the IDE theme.
+
+### Comments
+
+Doc comments and comments explain constraints and non-obvious reasons — a Hole contract, a platform quirk, why the
+obvious alternative does not work — not what the next line plainly does. Business logic gets a doc comment.
+
+Keep the source free of plan-level commentary: no phases, task numbers or references to implementation plans,
+analyses or other working notes that are not committed. Extended documentation belongs in
+`documentation/developer/`; reasoning behind decisions in [ADRs](../adr/README.md).
+
+## Non-negotiable rules
+
+- **Never log** the process environment, settings file contents or full `hole start` command lines — agent arguments
+  may hold API keys. Error messages name the command and exit code, never the environment. Error logs include
+  actionable context (instance ID, project path, exit code).
+- **Hole is the source of truth.** Ask Hole through its machine-readable CLI; never read Hole's internal files,
+  compute its settings paths or parse its human-readable output.
+- **Commands are argument lists**, never shell strings; `hole start` runs directly as the PTY program.
+- **Stop a sandbox with `pty-kill`** (the host sends a hangup to the process group, then a kill); Hole's watchdog
+  finishes the teardown.
+- **Files the plugin creates for itself** (paste and session folders) live under `fs::plugin_dir()`; it creates and
+  deletes them only at paths it computed there.
+- **No generic GUI for Hole's settings content; day-to-day settings may get a narrow editor** (today the Network
+  entries and the Libraries). Such an editor changes only its key, keeps the rest of the document (two-space indent,
+  key order, untouched entries in their form) and never touches `profiles`.
+- **Behaviour changes update the [specification](specification.md)** in the same change; user-visible ones and every
+  new capability (with its reason) the README too.
+
+## Testing
+
+- **TDD where possible.** Every bug fix comes with a regression test.
+- **Prefer integration tests against the fake `hole` script over mocks.** Extend the script when a test needs new
+  Hole behaviour, and run the opt-in real-Hole test when the plugin starts using a new command or option. See
+  [development](development.md#tests).
+- Test data must be anonymised: no real user paths, user names or customer project names.
+
+## Git workflow
+
+- `main`: released versions only — every push to `main` triggers the release workflow and publishes a GitHub
+  release.
+- `dev`: current development, the target of pull requests and feature branches; every push and pull request is
+  verified by the `Dev` workflow.
+- Feature branches are created from `dev`.
+- Use [conventional commits](https://www.conventionalcommits.org/) — release versioning depends on it:
+  `feat:` bumps the minor version, a `!` after the type (`feat!:`) or `BREAKING CHANGE` bumps the major version,
+  everything else the patch version. See [build & release](build-and-release.md#versioning).
+- Pull requests are labelled (`feature`, `enhancement`, `fix`, `bug`, …) so release notes group them.
