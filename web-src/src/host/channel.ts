@@ -41,7 +41,8 @@ export const REQUEST_TIMEOUT_MS = {
   copyFromSandbox: 10_000,
   copyTooLarge: 10_000,
   pasteImage: 30_000,
-  cleanupFolders: 15_000,
+  // queued behind a session listing of up to 60 s; a late answer would lose the session a restart continues
+  cleanupFolders: 70_000,
   // `hole version`, `settings resolve` and the agent's files inside a 60 s task
   sessionOffer: 70_000,
   setConsent: 10_000,

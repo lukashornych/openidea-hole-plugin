@@ -139,6 +139,20 @@ describe("SessionChooser", () => {
     expect(await early).toEqual({ policy: "new" });
   });
 
+  it("keeps the early popup open with nothing to offer, so Escape still starts nothing", async () => {
+    const { c, ui } = chooser([offer([summary()]), { state: "off", reason: "the agent arguments contain --continue", olderHole: false }]);
+    const first = c.choose(claude, "agent", [], "demo");
+    await new Promise((r) => setTimeout(r));
+    ui.popups[0].choose({ kind: "new" });
+    await first;
+    const second = c.choose(claude, "agent", [], "demo");
+    await new Promise((r) => setTimeout(r));
+    expect(ui.popups[1].offered).toEqual([]);
+    expect(ui.popups[1].dismissed).toBe(false);
+    ui.popups[1].choose({ kind: "cancel" });
+    expect(await second).toBeNull();
+  });
+
   it("tells a reason through the start, and shows the older-Hole notice once", async () => {
     const { c, ui } = chooser([
       { state: "off", reason: "the agent arguments contain --continue", olderHole: false },

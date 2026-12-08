@@ -4,12 +4,12 @@
       "type": "string",
       "title": "Track Claude Code sessions",
       "group": "Agent sessions",
-      "description": "Offers its sessions at start and continues the current one on Restart; reads its session files and adds a SessionStart hook. Needs Hole 2.8.0 or newer.",
+      "description": "Offers its sessions at start and continues the current one on Restart; reads its session files and adds a SessionStart hook. Needs Hole 2.8.0 or newer. With Ask, the answer to the question counts.",
       "presentation": "select",
       "enum": ["ask", "track", "off"],
       "default": "ask",
       "enumOptions": [
-        { "value": "ask", "label": "Ask at the next start" },
+        { "value": "ask", "label": "Ask at the first start" },
         { "value": "track", "label": "Track" },
         { "value": "off", "label": "Don't track" }
       ]
@@ -18,12 +18,12 @@
       "type": "string",
       "title": "Track Codex sessions",
       "group": "Agent sessions",
-      "description": "Offers its sessions at start and continues the current one on Restart; reads its session files and adds a SessionStart hook, which Codex asks once to trust. Needs Hole 2.8.0 or newer.",
+      "description": "Offers its sessions at start and continues the current one on Restart; reads its session files and adds a SessionStart hook, which Codex asks once to trust. Needs Hole 2.8.0 or newer. With Ask, the answer to the question counts.",
       "presentation": "select",
       "enum": ["ask", "track", "off"],
       "default": "ask",
       "enumOptions": [
-        { "value": "ask", "label": "Ask at the next start" },
+        { "value": "ask", "label": "Ask at the first start" },
         { "value": "track", "label": "Track" },
         { "value": "off", "label": "Don't track" }
       ]

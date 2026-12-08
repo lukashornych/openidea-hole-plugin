@@ -42,6 +42,8 @@ export class PageTrackingUi implements TrackingUi {
   }
 
   openSessions(title: string, rows?: SessionRow[]): SessionPopup {
+    // a start never waits for a question another start replaced
+    this.popup?.answer({ kind: "cancel" });
     let resolve!: (choice: Choice) => void;
     const answer = new Promise<Choice>((r) => {
       resolve = r;
@@ -71,6 +73,7 @@ export class PageTrackingUi implements TrackingUi {
   }
 
   askConsent(question: string, reason: string): Promise<"track" | "notNow" | "cancel"> {
+    this.consent?.answer("cancel");
     return new Promise((resolve) => {
       const consent: Consent = {
         question,

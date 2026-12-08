@@ -65,7 +65,7 @@ export interface StartServices {
    * The program of an instance has ended: its folders (paste, session) go. With `agent` the session its hook
    * reported last is read first.
    */
-  cleanup?(instanceId: string, agent?: AgentKind): Promise<string | undefined> | void;
+  cleanup?(instanceId: string, agent?: AgentKind): Promise<string | null | undefined> | void;
 }
 
 /** The PTY bridge (`PtyClient`). */
@@ -563,12 +563,14 @@ export class SessionManager {
       const cleaned = this.services.cleanup?.(tab.instanceId, tracking?.hooked ? tracking.agent : undefined);
       if (tracking) {
         const failedByItself = tab.failedByItself;
-        tab.exited = Promise.resolve(cleaned ?? undefined)
+        tab.exited = Promise.resolve(cleaned)
           .catch(() => undefined)
           .then((last) => ({
             // without an event the session it was started to resume counts (Codex reports a resume only with the first prompt)
             session: last ?? tracking.resumeId ?? undefined,
-            resumeFailed: failedByItself && !last && !!tracking.resumeId,
+            // only a known "no event" (null) tells that a resumed run failed before its hook reported; an unknown
+            // answer (undefined) keeps the session
+            resumeFailed: failedByItself && last === null && !!tracking.resumeId,
           }));
       }
     }

@@ -32,7 +32,7 @@ use crate::protocol::{LibraryEditKind, ModifyOperation, ModifyReply, PathStatesR
 use crate::sessions::{self, Consent, HostFiles};
 use crate::settings_files::{self, LibraryEdit};
 use crate::{DIALOGS, VIEW, files, forms, hostfs, store};
-use hole_core::agent::{self, AgentKind};
+use hole_core::agent::{self, AgentHome, AgentKind};
 use hole_core::hole::command::{SessionHook, StartMode, parse_agent_args};
 use hole_core::hole::locator::resolve_project_directory;
 use hole_core::hole::start::SessionContext;
@@ -261,12 +261,13 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
             }
         }
         Request::CleanupFolders { instance_id, agent } => {
+            let runner = runner(CALL_BUDGET);
             // the hook's last event first: the folder goes with it
             let last_session = agent
                 .as_deref()
                 .and_then(AgentKind::of)
                 .and_then(|kind| sessions::current_session(&instance_id, kind));
-            folders::remove(&runner(CALL_BUDGET), &instance_id);
+            folders::remove(&runner, &instance_id);
             reply(&id, &CleanupReply { last_session })
         }
         Request::SessionOffer { config, mode, open } => {
@@ -669,7 +670,6 @@ fn show_status(text: &str) {
     }
 }
 
-/// The root of the invoking window's project, when the plugin may read it.
 /// The session hook of a tracked start; `Err(Some(reason))` when the user wants it tracked but it cannot
 /// be, `Err(None)` when the user does not want it tracked.
 #[allow(clippy::too_many_arguments)]
@@ -750,6 +750,7 @@ fn session_offer(
         };
     }
     let wanted = |reason: String| off((consent == Consent::Track).then_some(reason));
+    let user_args = parse_agent_args(&config.agent_args);
     let (Some(root), Some(home)) = (project_root(), hole.home()) else {
         return wanted("the plugin cannot tell the project or your home directory".into());
     };
@@ -761,26 +762,31 @@ fn session_offer(
         return off(None);
     };
     let files = HostFiles::new(Some(root), started, TASK_BUDGET);
+    let environment = sessions::environment(&home);
+    // the question is asked whenever there is something to track, also when these arguments conflict
+    if consent == Consent::Ask {
+        return match AgentHome::find(&settings, kind, &directory, &home, &environment, &files) {
+            Some(_) => SessionOfferReply::Consent {
+                agent: kind,
+                question: sessions::question(kind),
+                reason: sessions::reason(kind),
+            },
+            None => off(None),
+        };
+    }
     let agent_home = match agent::tracked_home(
         &settings,
         kind,
-        &parse_agent_args(&config.agent_args),
+        &user_args,
         false,
         &directory,
         &home,
-        &sessions::environment(&home),
+        &environment,
         &files,
     ) {
         Ok(agent_home) => agent_home,
         Err(reason) => return wanted(reason),
     };
-    if consent == Consent::Ask {
-        return SessionOfferReply::Consent {
-            agent: kind,
-            question: sessions::question(kind),
-            reason: sessions::reason(kind),
-        };
-    }
     SessionOfferReply::Offer {
         agent: kind,
         sessions: agent::sessions(&agent_home, &directory, &files, sessions::today()),
@@ -788,6 +794,7 @@ fn session_offer(
     }
 }
 
+/// The root of the invoking window's project, when the plugin may read it.
 fn project_root() -> Option<String> {
     host::invoking_project().and_then(|project| project.root().ok())
 }
@@ -1020,17 +1027,14 @@ mod tests {
     }
 
     #[test]
-    fn without_the_mount_or_with_a_conflict_the_reason_is_told_once_tracking_is_wanted() {
+    fn a_conflict_is_told_once_tracking_is_wanted() {
         let hole = FakeHole::install();
         let host = tracking_host(&hole);
         tracked_claude(&host, &hole);
         let conflict = r#"{"hole": 1, "kind": "request", "id": "o", "type": "sessionOffer",
             "config": {"agent": "claude", "agentArgs": "--continue"}, "mode": "agent"}"#;
-        assert_eq!(
-            ask(&hole, conflict)["reason"],
-            Value::Null,
-            "not asked yet: nothing told"
-        );
+        // the question comes first, as in the reference: the conflict is told once tracking is wanted
+        assert_eq!(ask(&hole, conflict)["state"], "consent");
         sessions::set_consent(AgentKind::Claude, true).unwrap();
         assert_eq!(
             ask(&hole, conflict)["reason"],
@@ -1058,6 +1062,37 @@ mod tests {
         );
         assert_eq!(recheck["supported"], false);
         assert_eq!(recheck["text"], "Still Hole 2.6.0.");
+    }
+
+    #[test]
+    fn a_running_attempts_last_event_wins_and_cleanup_reads_it_before_removing() {
+        let hole = FakeHole::install();
+        let host = tracking_host(&hole);
+        let id = tracked_claude(&host, &hole);
+        sessions::set_consent(AgentKind::Claude, true).unwrap();
+        let root = openidea_plugin::host::fs::plugin_dir().unwrap();
+        host.add_external_file(
+            &format!("{root}/session/abc123/events.jsonl"),
+            &format!("{{\"session_id\":\"{id}\",\"source\":\"clear\"}}\n"),
+        );
+        let reply = ask(
+            &hole,
+            r#"{"hole": 1, "kind": "request", "id": "s", "type": "prepareStart",
+                "config": {"agent": "claude"}, "mode": "agent", "restart": true,
+                "tracking": {"policy": "continue", "exitedSession": "7a1c2d3e-4a5b-4c6d-8e7f-001122334455",
+                             "runningInstance": "abc123"}}"#,
+        );
+        assert_eq!(reply["tracking"]["resumeId"], id, "{reply}");
+        let cleaned = ask(
+            &hole,
+            r#"{"hole": 1, "kind": "request", "id": "c", "type": "cleanupFolders", "instanceId": "abc123", "agent": "claude"}"#,
+        );
+        assert_eq!(cleaned["lastSession"], id);
+        let without = ask(
+            &hole,
+            r#"{"hole": 1, "kind": "request", "id": "c", "type": "cleanupFolders", "instanceId": "abc123"}"#,
+        );
+        assert_eq!(without["lastSession"], Value::Null);
     }
 
     #[test]

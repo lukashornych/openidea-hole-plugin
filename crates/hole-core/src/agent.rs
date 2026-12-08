@@ -148,6 +148,10 @@ pub trait AgentFiles {
     fn modified(&self, path: &str) -> Option<u64>;
     /// `Some(true)` for a directory, `Some(false)` for a file, `None` when missing or not readable.
     fn kind(&self, path: &str) -> Option<bool>;
+    /// Whether the plugin cannot tell what `path` is (not permitted, out of time), as opposed to it missing.
+    fn is_unknown(&self, _path: &str) -> bool {
+        false
+    }
 }
 
 /// Where on the host the agent of a sandbox keeps its sessions.
@@ -224,6 +228,8 @@ fn agent_folder(
 struct Mount {
     container: String,
     host: String,
+    /// The plugin cannot tell whether Hole mounts it.
+    unknown: bool,
 }
 
 fn mounts(
@@ -236,6 +242,7 @@ fn mounts(
     let mut mounts = vec![Mount {
         container: normalize(project_directory),
         host: normalize(project_directory),
+        unknown: false,
     }];
     // includes before libraries: Hole mounts the first entry of a target and skips a later one
     let entries = settings
@@ -250,23 +257,32 @@ fn mounts(
         ) else {
             continue;
         };
+        let unknown = files.is_unknown(&host);
         let mounted = match files.kind(&host) {
             Some(directory) => !library || directory,
-            None => false,
+            None => unknown,
         };
         if mounted && !mounts.iter().any(|m| m.container == container) {
-            mounts.push(Mount { container, host });
+            mounts.push(Mount {
+                container,
+                host,
+                unknown,
+            });
         }
     }
     mounts
 }
 
-/// The host path the mount in effect puts at a container path.
+/// The host path the mount in effect puts at a container path; `None` also when the mount in effect may be one
+/// the plugin cannot see (it would offer another folder's sessions).
 fn host_path(mounts: &[Mount], target: &str) -> Option<String> {
     let best = mounts
         .iter()
         .filter(|m| is_within(target, &m.container))
         .max_by_key(|m| crate::paths::component_count(&m.container))?;
+    if best.unknown {
+        return None;
+    }
     let rest = target
         .strip_prefix(best.container.trim_end_matches('/'))
         .unwrap_or("");
@@ -1224,6 +1240,47 @@ mod tests {
             tracked(&settings("{}"), &[], false)
                 .unwrap_err()
                 .contains("~/.claude")
+        );
+    }
+
+    #[test]
+    fn a_mount_the_plugin_cannot_see_turns_tracking_off_when_it_would_be_in_effect() {
+        struct Partial(Memory);
+        impl AgentFiles for Partial {
+            fn read(&self, path: &str) -> Option<String> {
+                self.0.read(path)
+            }
+            fn list(&self, directory: &str) -> Option<Vec<(String, bool)>> {
+                self.0.list(directory)
+            }
+            fn modified(&self, path: &str) -> Option<u64> {
+                self.0.modified(path)
+            }
+            fn kind(&self, path: &str) -> Option<bool> {
+                self.0.kind(path)
+            }
+            fn is_unknown(&self, path: &str) -> bool {
+                path.starts_with("/srv/")
+            }
+        }
+        let mut memory = Memory::default();
+        memory.dir("/home/user/.claude");
+        let files = Partial(memory);
+        let env: HashMap<String, String> = [("HOME".to_owned(), "/home/user".to_owned())].into();
+        let settings = |json: &str| ResolvedSettings::new(serde_json::from_str(json).unwrap());
+        let find = |s: &ResolvedSettings| {
+            AgentHome::find(s, AgentKind::Claude, PROJECT, "/home/user", &env, &files)
+        };
+        let shadowed = settings(
+            r#"{"files": {"include": {"~/.claude": "~/.claude", "/srv/shared/claude-projects": "~/.claude/projects"}}}"#,
+        );
+        assert_eq!(find(&shadowed), None);
+        let elsewhere = settings(
+            r#"{"files": {"include": {"~/.claude": "~/.claude", "/srv/tools": "/opt/tools"}}}"#,
+        );
+        assert_eq!(
+            find(&elsewhere).unwrap().sessions,
+            "/home/user/.claude/projects"
         );
     }
 

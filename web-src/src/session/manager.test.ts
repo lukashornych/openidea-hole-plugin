@@ -444,7 +444,7 @@ describe("SessionManager with session tracking", () => {
   let pty: FakePty;
   let requests: (TrackingRequest | undefined)[];
   let choice: TrackingRequest | null | undefined;
-  let lastSession: string | undefined;
+  let lastSession: string | null | undefined;
   let cleaned: [string, string | undefined][];
   let manager: SessionManager;
   let terminals: FakeTerminals;
@@ -461,7 +461,7 @@ describe("SessionManager with session tracking", () => {
     requests = [];
     cleaned = [];
     choice = { policy: "resume", sessionId: ID };
-    lastSession = undefined;
+    lastSession = null;
     listed = [];
     const services: StartServices = {
       prepare: (_config, _mode, _restart, tracking) => {
@@ -514,6 +514,17 @@ describe("SessionManager with session tracking", () => {
     manager.restart(tab.id);
     await vi.advanceTimersByTimeAsync(0);
     expect(requests.at(-1)).toEqual({ policy: "continue", exitedSession: ID, exitedResumeFailed: true });
+  });
+
+  it("keeps the session when the code could not tell whether the hook reported", async () => {
+    lastSession = undefined;
+    await manager.start(defaultConfig(), "agent");
+    const tab = manager.views()[0];
+    pty.exit(pty.last().id, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    manager.restart(tab.id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests.at(-1)).toEqual({ policy: "continue", exitedSession: ID, exitedResumeFailed: false });
   });
 
   it("lets the code read the running attempt's session on a restart, and tells why tracking is off", async () => {

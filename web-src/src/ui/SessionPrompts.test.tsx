@@ -32,6 +32,16 @@ describe("SessionPrompts", () => {
     expect(root.querySelector(".session-popup")).toBeNull();
   });
 
+  it("cancels a question another start replaces, so that start does not wait for ever", async () => {
+    const ui = new PageTrackingUi();
+    const first = ui.openSessions("Start 'claude' in 'a'");
+    ui.openSessions("Start 'claude' in 'b'");
+    expect(await first.answer).toEqual({ kind: "cancel" });
+    const consent = ui.askConsent("q", "r");
+    ui.askConsent("q", "r");
+    expect(await consent).toBe("cancel");
+  });
+
   it("answers the consent question and cancels it on Escape", async () => {
     const ui = new PageTrackingUi();
     const root = document.createElement("div");

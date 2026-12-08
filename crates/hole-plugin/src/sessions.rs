@@ -72,6 +72,11 @@ impl AgentFiles for HostFiles {
         }
         hostfs::stat(path, self.project_root.as_deref()).is_directory_known()
     }
+
+    fn is_unknown(&self, path: &str) -> bool {
+        !self.in_time()
+            || hostfs::stat(path, self.project_root.as_deref()) == hostfs::PathState::Unknown
+    }
 }
 
 /// What the user decided about tracking an agent's sessions.
@@ -194,12 +199,10 @@ pub fn current_session(instance: &str, kind: AgentKind) -> Option<String> {
     if stat.kind != FileKind::File {
         return None;
     }
-    let text = fs::read_file(&path).ok()?;
-    let mut start = text.len().saturating_sub(EVENTS_TAIL);
-    while !text.is_char_boundary(start) {
-        start += 1;
-    }
-    agent::current_session(&text[start..], kind)
+    // bytes, not text: the sandbox may have written anything; only the tail holds the last event
+    let bytes = fs::read_bytes(&path).ok()?;
+    let tail = &bytes[bytes.len().saturating_sub(EVENTS_TAIL)..];
+    agent::current_session(&String::from_utf8_lossy(tail), kind)
 }
 
 /// The sessions current in other tabs: their last hook event, otherwise the session they were started to

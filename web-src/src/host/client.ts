@@ -164,11 +164,14 @@ export class PluginClient {
     }
   }
 
-  /** Removes the folders of an ended program; the session its hook reported last, when asked with `agent`. */
-  async cleanupFolders(instanceId: string, agent?: AgentKind): Promise<string | undefined> {
+  /**
+   * Removes the folders of an ended program; the session its hook reported last, when asked with `agent`: null
+   * when it reported none, undefined when the code could not tell (an error, no answer in time).
+   */
+  async cleanupFolders(instanceId: string, agent?: AgentKind): Promise<string | null | undefined> {
     try {
       const reply = await this.channel.request<{ lastSession: string | null }>({ type: "cleanupFolders", instanceId, agent });
-      return reply.ok ? (reply.lastSession ?? undefined) : undefined;
+      return reply.ok ? reply.lastSession : undefined;
     } catch {
       return undefined;
     }

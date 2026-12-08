@@ -454,7 +454,8 @@ sessions. There are no folder settings in the plugin.
 > permission turns tracking off, with the reason in the tab: a dim line *Session tracking is off: …* above Hole's
 > output (only when the user wants the agent tracked). `$VAR` in the settings is expanded with `HOME` only (the
 > plugin has no other variable of the environment); a value with another variable turns tracking off. Each session
-> file is read whole through the IDE (at most 16 MiB), not only its head.
+> file is read whole through the IDE (at most 16 MiB), not only its head: a longer transcript is neither offered nor
+> continued by a Restart. The project directory is compared as the IDE gives its root, without resolving links.
 
 **Consent.** Asked **once per agent type**, at the first start of that agent with Hole 2.8.0 or newer whose settings
 mount the agent's folder (never in Debug Shell): *Track Claude Code sessions in Hole sandboxes?* with the reason —
@@ -468,7 +469,7 @@ on this machine.
 
 > **OpenIDEA:** the consent is a question drawn over the tool window; the settings page is the plugin's own
 > (*Settings › Plugins › Hole*, `[contributes.settings]`) and a plugin cannot write its own settings, so each agent
-> has a choice *Ask at the next start* (default) / *Track* / *Don't track* instead of a checkbox: *Track* and
+> has a choice *Ask at the first start* (default) / *Track* / *Don't track* instead of a checkbox: *Track* and
 > *Don't track* win over the answer to the question, which is stored in the plugin's storage and counts while the
 > setting says *Ask*. The settings are not disabled with an older Hole (the page has no conditions on Hole); their
 > description says *Needs Hole 2.8.0 or newer.*
@@ -538,14 +539,17 @@ hook reported, the session ran, and a later crash keeps it. The duplicate-ID ret
 session.
 
 **Tracking is off** for a start when Hole is older than 2.8.0, the consent is not given, no mount brings the agent's
-folder, the plugin may not read that folder (`fs.read`), the hook folder cannot be created (no `process:mkdir`), the
-start is a Debug Shell, or the agent arguments conflict — the user's *Agent arguments* or
+folder, the plugin may not read that folder (`fs.read`), the start is a Debug Shell, or the agent arguments conflict — the user's *Agent arguments* or
 `agents.<agent>.args` of the settings, checked as one list. Both agents: a `--`. Claude: `--settings`, `--resume`, `-r`, `--continue`, `-c`, `--session-id`,
 `--fork-session`. Codex: `resume`, `fork`, `exec`, `review`, a `-c` / `--config` override of the `hooks` table, and a
 positional argument (a prompt) that does not follow an option written without `=`. The sandbox then starts exactly as
 before.
 
-> **OpenIDEA:** two more reasons: the read permission and `process:mkdir`.
+> **OpenIDEA:** one more reason: the read permission, also of a mount that would be in effect (a longer container
+> path the plugin cannot see turns tracking off rather than offer another folder's sessions). When the hook folder
+> cannot be created (no `process:mkdir`), the start still resumes the chosen session, as in the IntelliJ plugin,
+> but reports nothing: a Restart continues the session it was started to resume. The consent question is asked also
+> when the agent arguments conflict; the conflict then turns that start's tracking off.
 
 ### Image paste
 

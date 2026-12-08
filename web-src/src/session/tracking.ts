@@ -144,6 +144,12 @@ export class SessionChooser {
         early.offer(sessionRows(raced.reply.sessions, raced.reply.openElsewhere, this.now()));
         return requestOf(await early.answer);
       }
+      if (raced.reply?.state === "off" && raced.reply.reason) {
+        // nothing to offer (no mount, conflicting arguments): the popup says so and waits; Esc starts nothing
+        early.offer([]);
+        this.likely.delete(agent);
+        return requestOf(await early.answer);
+      }
       early.dismiss();
       return this.answered(raced.reply, agent, config, mode, open, title);
     }
