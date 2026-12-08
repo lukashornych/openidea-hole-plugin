@@ -1,7 +1,7 @@
 ---
 title: The OpenIDEA plugin is a stateless Rust component with a Preact page that owns the sandboxes
 date: 2026-12-08
-updated: 2026-12-08 23:30
+updated: 2026-12-09 00:30
 status: accepted
 kind: feature
 issues: []
@@ -52,6 +52,7 @@ OpenIDEA's plugin API (1.21, OpenIDEA 0.1.58) differs from IntelliJ's in ways th
 | Files outside the project open in the system editor (`open -t` / `xdg-open`), else their path is copied (decision 9) | The IDE editor opens only project files for a plugin | `crates/hole-plugin/src/files.rs` |
 | Session tracking is split at its questions: `sessionOffer` → the page asks → `prepareStart` with `tracking` decides again from fresh facts | A call may not wait for the user (the IntelliJ start blocked a background thread on its popups) | `crates/hole-plugin/src/router.rs` `session_offer`, `track` |
 | The consent is a settings choice *Ask / Track / Don't track* plus the stored answer to the question | The plugin cannot write its settings, so a checkbox the question sets is impossible | `settings.schema.json`, `crates/hole-plugin/src/sessions.rs` |
+| Split panes are a tree of tab ids in the page, apart from the manager's tabs; a terminal is re-parented when its tab moves | The page owns the PTYs, so moving a tab must not touch its session; the IDE's split is not available to plugin views | `web-src/src/session/panes.ts`, `App.tsx` |
 | Listing agent sessions stops 10 s before the call's budget | Transcripts are read whole through the host; a large project could outlive the budget | `sessions.rs` `HostFiles` |
 
 ## Rejected outright
@@ -64,7 +65,7 @@ OpenIDEA's plugin API (1.21, OpenIDEA 0.1.58) differs from IntelliJ's in ways th
 | Acknowledging PTY output to slow a burst down | The bridge never pauses the program; a fast burst over 256 Ki queued units ends the session anyway (spike item 2) | OpenIDEA adds back-pressure to the PTY bridge |
 | Reading the shell environment per start (IntelliJ `ShellEnvironment`) | The component has no environment; OpenIDEA reads the login shell at startup and on *File › Reload Environment* | The API exposes a re-read |
 | A native confirm/pick for in-page questions | It blocks the plugin while open, and with it the poll of every sandbox | — |
-| Split panes with the IDE's tool-window split (M9) | Plugin views cannot use it; panes have to be drawn in the page, planned after 1.0 | — |
+| Split panes with the IDE's tool-window split | Plugin views cannot use it, so the panes are drawn in the page (`session/panes.ts`) | The API lets plugin views split |
 | Sharing project favourites through the project (`.idea/hole.xml`) | No project-scoped storage; writing a file into the project needs `project.write` for every user | Users ask for shared favourites |
 | `fs.write` into `~/.hole` for the per-instance folders | A broad write grant for what the private plugin directory does without one | — |
 | Pre-creating `events.jsonl` with the plugin's file API | Files the plugin creates are owner-only; a container user with another UID could not append | — |
@@ -87,7 +88,7 @@ OpenIDEA's plugin API (1.21, OpenIDEA 0.1.58) differs from IntelliJ's in ways th
 ## Verification
 
 - `cargo test` (hole-core 142 + 1 ignored `real_hole`, hole-plugin 53) against the fake `hole`, `cargo clippy -D
-  warnings`, `pnpm -C web-src test` (103) and `lint`, `scripts/build.sh` with `openidea-plugin check` — all green in the
+  warnings`, `pnpm -C web-src test` (112) and `lint`, `scripts/build.sh` with `openidea-plugin check` — all green in the
   development sandbox (Linux) on 2026-12-08.
 - The M1 spike on a macOS host with OpenIDEA 0.1.58 and Hole 2.8.0 (2026-12-08): results in
   `documentation/developer/platform.md` (*Spike*), decision *go*.
@@ -102,9 +103,10 @@ OpenIDEA's plugin API (1.21, OpenIDEA 0.1.58) differs from IntelliJ's in ways th
 - After every `hole update` the user re-approves `hole` (`process:hole` is pinned by hash).
 - A burst of more than 256 Ki characters of output, or a paste of more than 64 Ki into a program that does not read,
   ends the sandbox.
-- M9 (split panes in the page) is planned after 1.0; the specification marks it *not in the first release*.
 - A command run from window B's editor while window A's tool window was focused last starts in A (the active-window
   token is the last focused tool window).
+- Panes are not kept across a page reload (nor are the sandboxes); a `+` clicked counts only for the next start, at
+  most 10 minutes.
 - *Libraries…* stays disabled for an exited tab although it can be restarted from its header.
 - A refused `fs.write` / `project.write` shows only after the runtime add (the API has no capability query).
 - Session tracking reads only `~/.claude` / `~/.codex`; an agent folder elsewhere is not tracked.
@@ -123,4 +125,4 @@ OpenIDEA's plugin API (1.21, OpenIDEA 0.1.58) differs from IntelliJ's in ways th
 ## Timeline
 
 - **2026-12-08** — analysis and plan; repository, toolchain and CI set up; M1 spike *go* on macOS; M2–M8 implemented
-  on `dev` with Fable reviews of each milestone and their fixes.
+  on `dev` with Fable reviews of each milestone and their fixes; M9 (split panes) added on request the same day, reviewed and fixed.
