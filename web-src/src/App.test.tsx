@@ -189,4 +189,50 @@ describe("App", () => {
     act(() => manager.close(manager.views()[1].id));
     expect(root.querySelectorAll(".pane")).toHaveLength(1);
   });
+
+  it("drags a tab with the pointer onto another tab's place and to the edge of a pane", async () => {
+    let n = 0;
+    const services = (manager as unknown as { services: StartServices }).services;
+    const prepare = services.prepare;
+    services.prepare = async (...args) => ({ ...(await prepare(...args))!, instanceId: `r8tq2${++n}` });
+    await manager.start(defaultConfig(), "agent");
+    await manager.start(defaultConfig(), "agent");
+    act(() => {
+      render(<App {...props} />, root);
+    });
+    const titles = () => [...root.querySelectorAll(".pane")].map((p) => p.querySelectorAll(".tab").length);
+    const [first, second] = manager.views().map((t) => t.id);
+    const tabElements = () => root.querySelectorAll<HTMLElement>(".tab");
+    let under: Element = tabElements()[0];
+    document.elementFromPoint = () => under;
+    const drag = (from: HTMLElement, x: number, y: number) => {
+      act(() => {
+        from.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 100, clientY: 5 }));
+      });
+      act(() => {
+        document.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: x, clientY: y }));
+      });
+      act(() => {
+        document.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: x, clientY: y }));
+      });
+    };
+    // a press without movement is no drag
+    act(() => {
+      tabElements()[1].dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 100, clientY: 5 }));
+      document.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
+    });
+    expect([...tabElements()].map((t) => t.textContent)).toHaveLength(2);
+    drag(tabElements()[1], 10, 5);
+    expect(manager.selected()).toBe(second);
+    // the second tab took the first one's place
+    expect(root.querySelector(".tab.selected")?.parentElement?.firstElementChild).toBe(root.querySelector(".tab.selected"));
+    // onto the right edge of the pane's body: a split
+    const body = root.querySelector<HTMLElement>(".pane-body")!;
+    body.getBoundingClientRect = () => ({ left: 0, top: 30, width: 400, height: 200 }) as DOMRect;
+    under = body;
+    drag(tabElements()[0], 390, 100);
+    expect(titles()).toEqual([1, 1]);
+    expect(root.querySelector(".split.row")).not.toBeNull();
+    expect(manager.views().map((t) => t.id)).toEqual([first, second]);
+  });
 });

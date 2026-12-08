@@ -4,7 +4,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { type EmptyStateLine, type Favourite, type Favourites, emptyState } from "./favourites/model";
 import type { HoleCapability, Scope, SettingsFile, StartMode } from "./protocol";
 import { type SessionManager, type TabView, SessionManager as Manager } from "./session/manager";
-import { type Edge, type Node, Panes } from "./session/panes";
+import { type Edge, type Node, Panes, paneOf } from "./session/panes";
 import { restartQuestion, tabTitle, tooltip } from "./session/presentation";
 import { changes } from "./session/staged";
 import { Header } from "./ui/Header";
@@ -89,7 +89,7 @@ export function App(props: AppProps) {
   const [dragged, setDragging] = useState<string>();
   // a tab that ended while it was dragged is no longer dragged (its node, and with it `dragend`, is gone)
   const dragging = dragged && tabs.some((tab) => tab.id === dragged) ? dragged : undefined;
-  const [dropEdge, setDropEdge] = useState<{ pane: string; edge?: Edge }>();
+  const [dropTarget, setDropTarget] = useState<DropTarget>();
 
   // after the render that showed the tab's terminal; a changed layout re-creates the pane elements, which takes
   // the focus out of the terminal
@@ -166,25 +166,58 @@ export function App(props: AppProps) {
   const tabOf = (id: string) => tabs.find((tab) => tab.id === id);
   const endDrag = () => {
     setDragging(undefined);
-    setDropEdge(undefined);
+    setDropTarget(undefined);
   };
   /** A drop: the layout changes and the dropped tab is the selected one (and so the one its pane shows). */
-  const drop = (move: () => void) => {
-    const tab = dragging;
-    move();
+  const dropOn = (tabId: string, target: DropTarget | undefined) => {
     endDrag();
-    if (tab) manager.select(tab);
+    if (!target || !tabs.some((tab) => tab.id === tabId)) return;
+    if (target.index !== undefined) panes.moveTo(tabId, target.pane, target.index);
+    else if (target.edge) panes.moveToEdge(tabId, target.pane, target.edge);
+    // dropped inside its own pane away from the edges: nothing moves
+    else if (paneOf(panes.root, tabId)?.id !== target.pane) panes.moveTo(tabId, target.pane, Number.MAX_SAFE_INTEGER);
+    else return;
+    manager.select(tabId);
     relayout();
   };
-  const edgeAt = (e: DragEvent, element: HTMLElement): Edge | undefined => {
-    const box = element.getBoundingClientRect();
-    const x = (e.clientX - box.left) / box.width;
-    const y = (e.clientY - box.top) / box.height;
-    const near = Math.min(x, 1 - x, y, 1 - y);
-    if (near > 0.3) return undefined;
-    if (near === x) return "left";
-    if (near === 1 - x) return "right";
-    return near === y ? "top" : "bottom";
+  /**
+   * A tab pressed with the main button: past a few pixels of movement it is dragged. Pointer events, not HTML drag
+   * and drop: the IDE's web view never starts an HTML drag.
+   */
+  const press = (tabId: string, x0: number, y0: number) => {
+    let active = false;
+    let target: DropTarget | undefined;
+    const move = (e: PointerEvent) => {
+      if (!active) {
+        if (Math.hypot(e.clientX - x0, e.clientY - y0) < DRAG_THRESHOLD) return;
+        active = true;
+        setDragging(tabId);
+      }
+      target = dropTargetAt(e.clientX, e.clientY);
+      setDropTarget(target);
+    };
+    const finish = (commit: boolean) => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", up);
+      document.removeEventListener("keydown", key, true);
+      window.removeEventListener("blur", cancel);
+      if (!active) return;
+      if (commit) dropOn(tabId, target);
+      else endDrag();
+    };
+    const up = () => finish(true);
+    const cancel = () => finish(false);
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // the terminal would send the Escape to the agent
+      e.preventDefault();
+      e.stopPropagation();
+      finish(false);
+    };
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", up);
+    document.addEventListener("keydown", key, true);
+    window.addEventListener("blur", cancel);
   };
 
   /** A split, or a pane: its tab strip with its own `+`, and the body of the tab it shows. */
@@ -237,13 +270,6 @@ export function App(props: AppProps) {
       <div
         class={`tabs${corner ? " corner" : ""}`}
         role="tablist"
-        onDragOver={(e) => {
-          if (dragging) e.preventDefault();
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          if (dragging) drop(() => panes.moveTo(dragging, pane.id, pane.tabs.length));
-        }}
       >
         {pane.tabs.map((id, index) => {
           const tab = tabOf(id);
@@ -260,11 +286,10 @@ export function App(props: AppProps) {
               }}
               onClose={() => manager.close(id)}
               onMenu={(x, y) => setMenu({ tabId: id, x, y })}
-              onDragStart={() => setDragging(id)}
-              onDragEnd={endDrag}
-              onDrop={() => {
-                if (dragging) drop(() => panes.moveTo(dragging, pane.id, index));
-              }}
+              index={index}
+              dragged={id === dragging}
+              dropTarget={dragging !== undefined && dropTarget?.pane === pane.id && dropTarget.index === index}
+              onPress={(x, y) => press(id, x, y)}
             />
           );
         })}
@@ -283,7 +308,7 @@ export function App(props: AppProps) {
       </div>
     );
     return (
-      <div class="pane" key={pane.id}>
+      <div class="pane" key={pane.id} data-pane={pane.id}>
         {strip}
         <div class="pane-body">
           {pane.tabs.map((id) => {
@@ -314,25 +339,9 @@ export function App(props: AppProps) {
               </div>
             );
           })}
-          {dragging && (
-            // over the terminal, which would take the drag events otherwise
-            <div
-              class={`drop-zone${dropEdge?.pane === pane.id && dropEdge.edge ? ` ${dropEdge.edge}` : ""}`}
-              onDragOver={(e) => {
-                e.preventDefault();
-                const edge = edgeAt(e, e.currentTarget);
-                if (dropEdge?.pane !== pane.id || dropEdge.edge !== edge) setDropEdge({ pane: pane.id, edge });
-              }}
-              onDragLeave={() => setDropEdge(undefined)}
-              onDrop={(e) => {
-                e.preventDefault();
-                const edge = edgeAt(e, e.currentTarget);
-                // dropped inside its own pane away from the edges: nothing moves
-                if (edge) drop(() => panes.moveToEdge(dragging, pane.id, edge));
-                else if (!pane.tabs.includes(dragging)) drop(() => panes.moveTo(dragging, pane.id, pane.tabs.length));
-                else endDrag();
-              }}
-            />
+          {dragging && dropTarget?.pane === pane.id && dropTarget.index === undefined && (
+            // the edge the tab would split, or the whole pane it would join; it takes no pointer events
+            <div class={`drop-zone ${dropTarget.edge ?? "center"}`} />
           )}
         </div>
       </div>
@@ -402,6 +411,39 @@ export function App(props: AppProps) {
   );
 }
 
+/** How far a pressed tab moves before it is dragged. */
+const DRAG_THRESHOLD = 5;
+
+/** Where a dragged tab would land: at `index` of a pane's strip, at an edge of a pane, or into a pane. */
+interface DropTarget {
+  pane: string;
+  index?: number;
+  edge?: Edge;
+}
+
+/** The drop target under the pointer: a tab or the strip of a pane, else the edge (outer 30 %) or the middle of a pane. */
+export function dropTargetAt(x: number, y: number): DropTarget | undefined {
+  const element = document.elementFromPoint(x, y);
+  const paneElement = element?.closest<HTMLElement>("[data-pane]");
+  if (!element || !paneElement) return undefined;
+  const pane = paneElement.dataset.pane!;
+  const tab = element.closest<HTMLElement>("[data-tab-index]");
+  if (tab) return { pane, index: Number(tab.dataset.tabIndex) };
+  if (element.closest(".tabs")) return { pane, index: Number.MAX_SAFE_INTEGER };
+  const body = paneElement.querySelector(".pane-body")?.getBoundingClientRect();
+  return { pane, edge: body ? edgeAt(x, y, body) : undefined };
+}
+
+export function edgeAt(clientX: number, clientY: number, box: { left: number; top: number; width: number; height: number }): Edge | undefined {
+  const x = (clientX - box.left) / box.width;
+  const y = (clientY - box.top) / box.height;
+  const near = Math.min(x, 1 - x, y, 1 - y);
+  if (!(near <= 0.3)) return undefined;
+  if (near === x) return "left";
+  if (near === 1 - x) return "right";
+  return near === y ? "top" : "bottom";
+}
+
 interface TabButtonProps {
   tab: TabView;
   /** The tab its pane shows. */
@@ -411,30 +453,25 @@ interface TabButtonProps {
   onSelect(): void;
   onClose(): void;
   onMenu?(x: number, y: number): void;
-  onDragStart?(): void;
-  onDragEnd?(): void;
-  onDrop?(): void;
+  /** Its place in its pane's strip, for the drop target under the pointer. */
+  index?: number;
+  dragged?: boolean;
+  /** A dragged tab would take its place. */
+  dropTarget?: boolean;
+  /** Pressed with the main button: it may become a drag. */
+  onPress?(x: number, y: number): void;
 }
 
 function TabButton(props: TabButtonProps) {
   const { tab } = props;
   return (
     <div
-      class={`tab${props.selected ? " selected" : ""}${props.focused ? " focused" : ""}`}
+      class={`tab${props.selected ? " selected" : ""}${props.focused ? " focused" : ""}${props.dragged ? " dragged" : ""}${props.dropTarget ? " drop-target" : ""}`}
       role="tab"
       aria-selected={props.selected}
-      draggable
-      onDragStart={(e) => {
-        // a type of its own, so a drop into an editor inserts nothing
-        e.dataTransfer?.setData("application/x-hole-tab", tab.id);
-        props.onDragStart?.();
-      }}
-      onDragEnd={() => props.onDragEnd?.()}
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        props.onDrop?.();
+      data-tab-index={props.index}
+      onPointerDown={(e) => {
+        if (e.button === 0 && !(e.target as Element).closest(".tab-close")) props.onPress?.(e.clientX, e.clientY);
       }}
       onContextMenu={(e) => {
         e.preventDefault();

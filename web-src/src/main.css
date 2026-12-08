@@ -464,8 +464,26 @@ button.pill {
 .drop-zone {
   position: absolute;
   inset: 0;
-  /* above xterm.js's scrollbar and decorations */
+  /* above xterm.js's scrollbar and decorations, and never the target of the pointer */
   z-index: 20;
+  pointer-events: none;
+}
+
+.drop-zone.center {
+  background: color-mix(in srgb, var(--openidea-accent) 12%, transparent);
+}
+
+.tab {
+  user-select: none;
+  touch-action: none;
+}
+
+.tab.dragged {
+  opacity: 0.5;
+}
+
+.tab.drop-target {
+  box-shadow: inset 3px 0 0 var(--openidea-accent);
 }
 
 .drop-zone.left {

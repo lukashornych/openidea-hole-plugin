@@ -133,6 +133,8 @@ disappearing from `hole list` — never from `pty-exit` alone.
 - Popups anchored to a widget (plugin popups open centred).
 - Opening files outside the project in the IDE editor; deleting files through the `fs` API.
 - Tabs of a tool window created at run time (the page draws its own); split panes for plugin views.
+- HTML drag and drop in a plugin's web view: a `draggable` element cannot even be picked up (seen in the Hole tool
+  window on a macOS host, OpenIDEA 0.1.58). Dragging is done with pointer events.
 - Backpressure on PTY output, and a notification when the host ends a PTY on its own.
 
 ## Spike
