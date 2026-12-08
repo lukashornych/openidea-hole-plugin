@@ -42,7 +42,7 @@ export interface AppProps {
   onNetwork?(tab: TabView): void;
   onLibraries?(tab: TabView): void;
   /** A closed Network or Libraries dialog changed the settings: offer to restart this instance once. */
-  restartOffer?: string;
+  restartOffer?: { instanceId: string };
   onRestartOfferShown?(): void;
 }
 
@@ -85,7 +85,7 @@ export function App(props: AppProps) {
 
   useEffect(() => {
     if (!props.restartOffer) return;
-    const tab = tabs.find((t) => t.instanceId === props.restartOffer && t.state === "running");
+    const tab = tabs.find((t) => t.instanceId === props.restartOffer?.instanceId && t.state === "running");
     props.onRestartOfferShown?.();
     if (tab) restart(tab);
   }, [props.restartOffer]);

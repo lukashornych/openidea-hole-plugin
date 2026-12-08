@@ -89,7 +89,8 @@ ide?.onThemeChange?.(() => terminals.retheme());
 
 let capability: HoleCapability | undefined;
 let favourites: Favourites = { project: [], global: [] };
-let restartOffer: string | undefined;
+/** A new object per offer, so the same instance offered again is a change. */
+let restartOffer: { instanceId: string } | undefined;
 const root = document.getElementById("app")!;
 
 function draw(): void {
@@ -156,7 +157,7 @@ runtime.channel.onEvent((event) => {
   } else if (event.type === "favouritesChanged") {
     void loadFavourites();
   } else if (event.type === "offerRestart") {
-    restartOffer = event.instanceId;
+    restartOffer = { instanceId: event.instanceId };
     draw();
   }
 });

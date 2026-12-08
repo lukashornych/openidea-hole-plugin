@@ -2,7 +2,8 @@
  * The Network dialog of a running sandbox (`hole modify`): Allowed, Host gateway and Blocked, with Add (for
  * the sandbox only, or also saved to a settings file) and Remove. Every confirmed change applies at once.
  */
-import { useEffect, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import {
   type EntryRow,
   allow,
@@ -17,7 +18,13 @@ import {
   splitEntries,
   wildcard,
 } from "../network/model";
-import type { BlockedName, NetworkFiles, NetworkSetting, Scope } from "../protocol";
+import type {
+  BlockedName,
+  NetworkFiles,
+  NetworkSetting,
+  Scope,
+} from "../protocol";
+import { Overlay } from "../ui/Overlay";
 import type { DialogProps } from "./page";
 
 /** The sandbox the dialog edits (the state the tool window opens it with). */
@@ -32,7 +39,11 @@ export interface SandboxState {
 export function sandboxStateOf(state: unknown): SandboxState | undefined {
   if (typeof state !== "object" || state === null) return undefined;
   const s = state as Record<string, unknown>;
-  if (typeof s.instanceId !== "string" || typeof s.projectDirectory !== "string") return undefined;
+  if (
+    typeof s.instanceId !== "string" ||
+    typeof s.projectDirectory !== "string"
+  )
+    return undefined;
   return {
     instanceId: s.instanceId,
     projectDirectory: s.projectDirectory,
@@ -60,7 +71,9 @@ export function NetworkDialog({ client, close }: DialogProps) {
   const [sandbox, setSandbox] = useState<SandboxState>();
   const [tab, setTab] = useState<Tab>("allow");
   const [rows, setRows] = useState<Partial<Record<EntriesTab, EntryRow[]>>>({});
-  const [files, setFiles] = useState<Partial<Record<EntriesTab, NetworkFiles>>>({});
+  const [files, setFiles] = useState<Partial<Record<EntriesTab, NetworkFiles>>>(
+    {},
+  );
   const [blocked, setBlocked] = useState<BlockedName[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -69,9 +82,16 @@ export function NetworkDialog({ client, close }: DialogProps) {
   const [confirm, setConfirm] = useState<{ text: string; run(): void }>();
   const [removed, setRemoved] = useState<string[]>([]);
 
-  const profileOf = (s: SandboxState) => (s.agentSpec.includes(":") ? `profile '${s.agentSpec.split(":")[1]}'` : undefined);
+  const profileOf = (s: SandboxState) =>
+    s.agentSpec.includes(":")
+      ? `profile '${s.agentSpec.split(":")[1]}'`
+      : undefined;
 
-  const loadEntries = async (s: SandboxState, which: EntriesTab, removedNow: string[]) => {
+  const loadEntries = async (
+    s: SandboxState,
+    which: EntriesTab,
+    removedNow: string[],
+  ) => {
     const setting = SETTING[which];
     const [list, saved] = await Promise.all([
       client.modify("list", s.projectDirectory, s.instanceId, setting),
@@ -83,7 +103,10 @@ export function NetworkDialog({ client, close }: DialogProps) {
       ...r,
       [which]: entryRows(
         list.entries ?? [],
-        { global: saved?.globalEntries ?? [], project: saved?.projectEntries ?? [] },
+        {
+          global: saved?.globalEntries ?? [],
+          project: saved?.projectEntries ?? [],
+        },
         removedNow,
         saved?.profileEntries ?? [],
         profileOf(s),
@@ -91,12 +114,20 @@ export function NetworkDialog({ client, close }: DialogProps) {
     }));
   };
   const loadBlocked = async (s: SandboxState) => {
-    const reply = await client.modify("listBlocked", s.projectDirectory, s.instanceId, "network.allow");
+    // an unrestricted sandbox blocks nothing
+    if (s.unrestricted) return;
+    const reply = await client.modify(
+      "listBlocked",
+      s.projectDirectory,
+      s.instanceId,
+      "network.allow",
+    );
     if (reply.failure) setMessage(failureText(reply.failure));
     setBlocked(reply.blocked ?? []);
   };
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
+    setMessage("");
     try {
       await work();
     } catch (e) {
@@ -115,7 +146,9 @@ export function NetworkDialog({ client, close }: DialogProps) {
       }
       setSandbox(parsed);
       const memory = await client.pageState(`network/${parsed.instanceId}`);
-      const removedNow = Array.isArray(memory) ? memory.filter((m): m is string => typeof m === "string") : [];
+      const removedNow = Array.isArray(memory)
+        ? memory.filter((m): m is string => typeof m === "string")
+        : [];
       setRemoved(removedNow);
       await Promise.all([
         loadEntries(parsed, "allow", removedNow),
@@ -133,7 +166,13 @@ export function NetworkDialog({ client, close }: DialogProps) {
       const values = splitEntries(text);
       if (!values.length) return;
       // the runtime add first: Hole validates the entries, and the file is saved only after it applied them
-      const reply = await client.modify("add", s.projectDirectory, s.instanceId, SETTING[which], values);
+      const reply = await client.modify(
+        "add",
+        s.projectDirectory,
+        s.instanceId,
+        SETTING[which],
+        values,
+      );
       if (reply.failure) {
         if (reply.failure.failure === "invalid") {
           setAdding({ setting: which, text, error: reply.failure.message });
@@ -146,53 +185,92 @@ export function NetworkDialog({ client, close }: DialogProps) {
       setAdding(undefined);
       setMessage("");
       if (save) {
-        const failed = await client.editEntries(save, s.projectDirectory, SETTING[which], values, false);
-        if (failed) setMessage(`Allowed in this sandbox, but not saved to the ${save} settings: ${failed}`);
+        const failed = await client.editEntries(
+          save,
+          s.projectDirectory,
+          SETTING[which],
+          values,
+          false,
+        );
+        if (failed)
+          setMessage(
+            `Allowed in this sandbox, but not saved to the ${save} settings: ${failed}`,
+          );
       }
       await loadEntries(s, which, removed);
       if (which === "allow") await loadBlocked(s);
     });
 
   const remove = (which: EntriesTab) => {
-    const chosen = (rows[which] ?? []).filter((r) => selected.includes(r.entry.entry) && removable(r));
+    const chosen = (rows[which] ?? []).filter(
+      (r) => selected.includes(r.entry.entry) && removable(r),
+    );
     if (!chosen.length) return;
-    const runtime = chosen.filter((r) => r.entry.source === "runtime").map((r) => r.entry.entry);
+    const runtime = chosen
+      .filter((r) => r.entry.source === "runtime")
+      .map((r) => r.entry.entry);
     const fromFiles = chosen.filter((r) => r.savedIn.length > 0);
     const apply = () =>
       run(async () => {
+        const pendingRows = chosen.filter(needsRestart);
+        // before any edit: a close meanwhile still offers the restart
+        if (pendingRows.length)
+          await client.offerRestartOnClose("network", s.instanceId);
+        // every row is tried; what failed is told, what worked stays done
+        const failures: string[] = [];
+        const failedRows = new Set<string>();
         if (runtime.length) {
-          const reply = await client.modify("remove", s.projectDirectory, s.instanceId, SETTING[which], runtime);
+          const reply = await client.modify(
+            "remove",
+            s.projectDirectory,
+            s.instanceId,
+            SETTING[which],
+            runtime,
+          );
           if (reply.failure) {
-            setMessage(failureText(reply.failure));
-            return;
+            failures.push(failureText(reply.failure));
+            for (const entry of runtime) failedRows.add(entry);
           }
         }
         for (const scope of ["global", "project"] as const) {
-          const values = fromFiles.filter((r) => r.savedIn.includes(scope)).map((r) => r.entry.entry);
+          const values = fromFiles
+            .filter((r) => r.savedIn.includes(scope))
+            .map((r) => r.entry.entry);
           if (!values.length) continue;
-          const failed = await client.editEntries(scope, s.projectDirectory, SETTING[which], values, true);
+          const failed = await client.editEntries(
+            scope,
+            s.projectDirectory,
+            SETTING[which],
+            values,
+            true,
+          );
           if (failed) {
-            setMessage(`Not removed from the settings: ${failed}`);
-            return;
+            failures.push(`Not removed from the ${scope} settings: ${failed}`);
+            for (const entry of values) failedRows.add(entry);
           }
         }
         let removedNow = removed;
-        const pending = chosen.filter(needsRestart).map((r) => r.entry.entry);
+        const pending = pendingRows
+          .map((r) => r.entry.entry)
+          .filter((entry) => !failedRows.has(entry));
         if (pending.length) {
           removedNow = [...new Set([...removed, ...pending])];
           setRemoved(removedNow);
           await client.savePageState(`network/${s.instanceId}`, removedNow);
-          await client.offerRestartOnClose("network", s.instanceId);
         }
         setSelected([]);
         await loadEntries(s, which, removedNow);
+        if (failures.length) setMessage(failures.join(" "));
       });
     if (!fromFiles.length) {
       apply();
       return;
     }
     const where = (r: EntryRow) =>
-      [r.entry.source === "runtime" ? "this sandbox" : "", ...r.savedIn.map((scope) => `the ${scope} settings file`)]
+      [
+        r.entry.source === "runtime" ? "this sandbox" : "",
+        ...r.savedIn.map((scope) => `the ${scope} settings file`),
+      ]
         .filter(Boolean)
         .join(" and ");
     setConfirm({
@@ -214,7 +292,11 @@ export function NetworkDialog({ client, close }: DialogProps) {
     const saved = files[which];
     return (
       <>
-        {readOnly && <p class="hint">Unrestricted network: everything is already allowed</p>}
+        {readOnly && (
+          <p class="hint">
+            Unrestricted network: everything is already allowed
+          </p>
+        )}
         <table class="table">
           <thead>
             <tr>
@@ -245,7 +327,9 @@ export function NetworkDialog({ client, close }: DialogProps) {
             ))}
           </tbody>
         </table>
-        {current && explanation(current) && <p class="hint">{explanation(current)}</p>}
+        {current && explanation(current) && (
+          <p class="hint">{explanation(current)}</p>
+        )}
         {(["global", "project"] as const).map((scope) =>
           saved?.[scope].problem ? (
             <p key={scope} class="hint">
@@ -255,17 +339,31 @@ export function NetworkDialog({ client, close }: DialogProps) {
         )}
         {!readOnly && (
           <div class="toolbar">
-            <button type="button" disabled={busy} onClick={() => setAdding({ setting: which, text: "" })}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setAdding({ setting: which, text: "" })}
+            >
               Add…
             </button>
             <button
               type="button"
-              disabled={busy || !list.some((r) => selected.includes(r.entry.entry) && removable(r))}
+              disabled={
+                busy ||
+                !list.some((r) => selected.includes(r.entry.entry)) ||
+                !list
+                  .filter((r) => selected.includes(r.entry.entry))
+                  .every(removable)
+              }
               onClick={() => remove(which)}
             >
               Remove
             </button>
-            <button type="button" disabled={busy} onClick={() => void run(() => loadEntries(s, which, removed))}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void run(() => loadEntries(s, which, removed))}
+            >
               Refresh
             </button>
           </div>
@@ -293,7 +391,7 @@ export function NetworkDialog({ client, close }: DialogProps) {
                 key={b.name}
                 class={selected.includes(b.name) ? "selected" : ""}
                 onClick={() => setSelected([b.name])}
-                onDblClick={() => prefill(allow(b.name))}
+                onDblClick={() => !s.unrestricted && prefill(allow(b.name))}
               >
                 <td>{b.name}</td>
                 <td>{b.count}</td>
@@ -302,20 +400,38 @@ export function NetworkDialog({ client, close }: DialogProps) {
             ))}
           </tbody>
         </table>
-        {s.unrestricted && <p class="hint">Unrestricted network: nothing is blocked.</p>}
+        {s.unrestricted && (
+          <p class="hint">Unrestricted network: nothing is blocked.</p>
+        )}
         <div class="toolbar">
-          <button type="button" disabled={!name} onClick={() => name && prefill(allow(name))}>
+          <button
+            type="button"
+            disabled={!name || s.unrestricted}
+            onClick={() => name && prefill(allow(name))}
+          >
             Allow
           </button>
-          <button type="button" disabled={!name} onClick={() => name && prefill(allowOnPorts(name))}>
+          <button
+            type="button"
+            disabled={!name || s.unrestricted}
+            onClick={() => name && prefill(allowOnPorts(name))}
+          >
             Allow on Ports…
           </button>
           {wild && (
-            <button type="button" onClick={() => prefill(wild)}>
+            <button
+              type="button"
+              disabled={s.unrestricted}
+              onClick={() => prefill(wild)}
+            >
               Allow {wild.split(":")[0]}
             </button>
           )}
-          <button type="button" disabled={busy} onClick={() => void run(() => loadBlocked(s))}>
+          <button
+            type="button"
+            disabled={busy || s.unrestricted}
+            onClick={() => void run(() => loadBlocked(s))}
+          >
             Refresh
           </button>
         </div>
@@ -324,81 +440,88 @@ export function NetworkDialog({ client, close }: DialogProps) {
   };
 
   const addInput = adding && (
-    <div
-          class="overlay"
-          onKeyDown={(e) => {
-            // Escape closes this, not the dialog behind it
-            if (e.key === "Escape") {
-              e.preventDefault();
-              setAdding(undefined);
-            }
-          }}
-        >
-      <div class="dialog wide">
-        <p class="dialog-title">Add to {adding.setting === "allow" ? "Allowed" : "Host gateway"}</p>
-        <input
-          autoFocus
-          value={adding.text}
-          onInput={(e) => setAdding({ ...adding, text: e.currentTarget.value, error: undefined, choosing: false })}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && splitEntries(adding.text).length) {
-              e.preventDefault();
-              setAdding({ ...adding, choosing: true });
-            }
-          }}
-        />
-        <p class="hint">Entries separated by spaces: example.com, *.example.com:443,80, db.example.com:5432</p>
-        {adding.error && <p class="error">{adding.error}</p>}
-        {adding.choosing ? (
-          <div
-            class="choices"
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                // Escape closes the choice and keeps the input
-                e.preventDefault();
-                e.stopPropagation();
-                setAdding({ ...adding, choosing: false });
-              }
-            }}
+    <Overlay
+      wide
+      onEscape={() =>
+        // Escape closes the choice and keeps the input, then the input
+        adding.choosing
+          ? setAdding({ ...adding, choosing: false })
+          : setAdding(undefined)
+      }
+    >
+      <p class="dialog-title">
+        Add to {adding.setting === "allow" ? "Allowed" : "Host gateway"}
+      </p>
+      <input
+        value={adding.text}
+        onInput={(e) =>
+          setAdding({
+            ...adding,
+            text: e.currentTarget.value,
+            error: undefined,
+            choosing: false,
+          })
+        }
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && splitEntries(adding.text).length) {
+            e.preventDefault();
+            setAdding({ ...adding, choosing: true });
+          }
+        }}
+      />
+      <p class="hint">
+        Entries separated by spaces: example.com, *.example.com:443,80,
+        db.example.com:5432
+      </p>
+      {adding.error && <p class="error">{adding.error}</p>}
+      {adding.choosing ? (
+        <Choices>
+          <button
+            type="button"
+            class="list-row"
+            disabled={busy}
+            onClick={() => void add(adding.setting, adding.text)}
           >
-            <button type="button" class="list-row" autoFocus onClick={() => void add(adding.setting, adding.text)}>
-              Only Until the Sandbox Stops
-            </button>
-            {(["global", "project"] as const).map((scope) => {
-              const reason = files[adding.setting]?.[scope].notWritable ?? undefined;
-              return (
-                <button
-                  key={scope}
-                  type="button"
-                  class="list-row"
-                  disabled={reason !== undefined}
-                  title={reason}
-                  onClick={() => void add(adding.setting, adding.text, scope)}
-                >
-                  Also Save to {scope === "global" ? "Global" : "Project"} Settings
-                  {reason ? <span class="dim"> — {reason}</span> : null}
-                </button>
-              );
-            })}
-            <p class="hint">Project settings: the next start asks you to trust the change.</p>
-          </div>
-        ) : (
-          <div class="buttons">
-            <button type="button" onClick={() => setAdding(undefined)}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              class="primary"
-              disabled={busy || !splitEntries(adding.text).length}
-              onClick={() => setAdding({ ...adding, choosing: true })}
-            >
-              Add
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+            Only Until the Sandbox Stops
+          </button>
+          {(["global", "project"] as const).map((scope) => {
+            const reason =
+              files[adding.setting]?.[scope].notWritable ?? undefined;
+            return (
+              <button
+                key={scope}
+                type="button"
+                class="list-row"
+                disabled={busy || reason !== undefined}
+                title={reason}
+                onClick={() => void add(adding.setting, adding.text, scope)}
+              >
+                Also Save to {scope === "global" ? "Global" : "Project"}{" "}
+                Settings
+                {reason ? <span class="dim"> — {reason}</span> : null}
+              </button>
+            );
+          })}
+          <p class="hint">
+            Project settings: the next start asks you to trust the change.
+          </p>
+        </Choices>
+      ) : (
+        <div class="buttons">
+          <button type="button" onClick={() => setAdding(undefined)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="primary"
+            disabled={busy || !splitEntries(adding.text).length}
+            onClick={() => setAdding({ ...adding, choosing: true })}
+          >
+            Add
+          </button>
+        </div>
+      )}
+    </Overlay>
   );
 
   return (
@@ -428,7 +551,9 @@ export function NetworkDialog({ client, close }: DialogProps) {
           </button>
         ))}
       </div>
-      <div class="scroll">{tab === "blocked" ? blockedTab() : entriesTab(tab)}</div>
+      <div class="scroll">
+        {tab === "blocked" ? blockedTab() : entriesTab(tab)}
+      </div>
       {message && <p class="error">{message}</p>}
       <div class="buttons">
         <span class="spacer" />
@@ -438,38 +563,44 @@ export function NetworkDialog({ client, close }: DialogProps) {
       </div>
       {addInput}
       {confirm && (
-        <div
-          class="overlay"
-          onKeyDown={(e) => {
-            // Escape closes this, not the dialog behind it
-            if (e.key === "Escape") {
-              e.preventDefault();
-              setConfirm(undefined);
-            }
-          }}
-        >
-          <div class="dialog">
-            <p>{confirm.text}</p>
-            <div class="buttons">
-              <button type="button" onClick={() => setConfirm(undefined)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                class="primary"
-                autoFocus
-                onClick={() => {
-                  const next = confirm;
-                  setConfirm(undefined);
-                  next.run();
-                }}
-              >
-                Remove
-              </button>
-            </div>
+        <Overlay onEscape={() => setConfirm(undefined)}>
+          <p>{confirm.text}</p>
+          <div class="buttons">
+            <button type="button" onClick={() => setConfirm(undefined)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              class="primary"
+              autoFocus
+              onClick={() => {
+                const next = confirm;
+                setConfirm(undefined);
+                next.run();
+              }}
+            >
+              Remove
+            </button>
           </div>
-        </div>
+        </Overlay>
       )}
+    </div>
+  );
+}
+
+/** The save choices of an add; the first takes the focus, so Enter and Escape act on the choice. */
+function Choices({ children }: { children: ComponentChildren }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(
+    () =>
+      box.current
+        ?.querySelector<HTMLButtonElement>("button:not([disabled])")
+        ?.focus(),
+    [],
+  );
+  return (
+    <div class="choices" ref={box}>
+      {children}
     </div>
   );
 }

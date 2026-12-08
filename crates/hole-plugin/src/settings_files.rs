@@ -51,7 +51,7 @@ pub struct LibraryFiles {
     pub merged: Vec<SettingsLibrary>,
     /// The merged `libraries` of the profile (Hole 2.8.0+) whose key is in neither file.
     pub profile: Vec<ProfileLibrary>,
-    /// Keys of the global and the project file (to tell a library left the files).
+    /// The home directory (Hole tells it), to resolve `~` host paths; `None` when unknown.
     pub home: Option<String>,
 }
 
@@ -209,8 +209,10 @@ pub fn network_files(
     };
     let global_entries = of(&mut global, &global_text);
     let project_entries = of(&mut project, &project_text);
+    // `resolve` reads a file the plugin may not: its entries would pass for the profile's
+    let readable = global.problem.is_none() && project.problem.is_none();
     let profile_entries = agent_spec
-        .filter(|spec| spec.contains(':'))
+        .filter(|spec| readable && spec.contains(':'))
         .filter(|_| Hole::new(runner).probe().supports_resolve())
         .and_then(|spec| {
             Hole::new(runner)
@@ -303,8 +305,10 @@ pub fn library_files(
     let global_text = checked(&mut global, global_text);
     let project_text = checked(&mut project, project_text);
     let merged = libraries::merged(&global_text, &project_text).unwrap_or_default();
+    // `resolve` reads a file the plugin may not: its libraries would pass for the profile's
+    let readable = global.problem.is_none() && project.problem.is_none();
     let profile = agent_spec
-        .filter(|spec| spec.contains(':'))
+        .filter(|spec| readable && spec.contains(':'))
         .filter(|_| Hole::new(runner).probe().supports_resolve())
         .and_then(|spec| {
             Hole::new(runner)
@@ -354,6 +358,12 @@ pub fn edit_library(
     edit: LibraryEdit<'_>,
     root: Option<&str>,
 ) -> Result<(), String> {
+    // before a missing file is created for an add
+    if let LibraryEdit::Add { mount_path, .. } | LibraryEdit::Change { mount_path, .. } = edit
+        && let Some(problem) = libraries::mount_path_problem(mount_path)
+    {
+        return Err(problem.to_owned());
+    }
     let (path, text) = match edit {
         LibraryEdit::Add { .. } => editable(runner, scope, project_directory, root)?,
         _ => {
@@ -372,9 +382,6 @@ pub fn edit_library(
             mount_path,
             read_write,
         } => {
-            if let Some(problem) = libraries::mount_path_problem(mount_path) {
-                return Err(problem.to_owned());
-            }
             let home = Hole::new(runner).home().unwrap_or_default();
             let resolver = HostResolver {
                 home,
@@ -389,13 +396,8 @@ pub fn edit_library(
             host_path,
             mount_path,
             read_write,
-        } => {
-            if let Some(problem) = libraries::mount_path_problem(mount_path) {
-                return Err(problem.to_owned());
-            }
-            libraries::with_changed_library(&text, host_path, mount_path, read_write)
-                .map_err(edit_error)?
-        }
+        } => libraries::with_changed_library(&text, host_path, mount_path, read_write)
+            .map_err(edit_error)?,
         LibraryEdit::Remove { host_path } => {
             libraries::without_library(&text, host_path).map_err(edit_error)?
         }
@@ -520,6 +522,61 @@ mod tests {
             error,
             "the project settings file is outside the IDE project"
         );
+    }
+
+    #[test]
+    fn an_invalid_mount_path_creates_no_missing_file() {
+        let f = Fixture::new();
+        let error = edit_library(
+            &f.hole.runner(),
+            Scope::Project,
+            &f.project,
+            LibraryEdit::Add {
+                host_path: "~/c",
+                mount_path: "relative",
+                read_write: false,
+            },
+            Some(&f.project),
+        )
+        .unwrap_err();
+        assert!(
+            error.starts_with("The mount path must be absolute"),
+            "{error}"
+        );
+        assert!(
+            !f.hole
+                .calls()
+                .iter()
+                .any(|c| c.starts_with("settings create")),
+            "{:?}",
+            f.hole.calls()
+        );
+    }
+
+    #[test]
+    fn an_unreadable_file_gives_no_profile_entries() {
+        let f = Fixture::new();
+        f.hole.set_env("FAKE_HOLE_VERSION", "hole 2.8.0");
+        // the global file exists, but the plugin has no fs.read:~/.hole; resolve still merges it from disk
+        f.hole.root().file(
+            ".hole/settings.json",
+            r#"{"network": {"allow": ["global.example.com"]}}"#,
+        );
+        let resolved = f.hole.root().file(
+            "resolved.json",
+            r#"{"network": {"allow": ["global.example.com"]}}"#,
+        );
+        f.hole
+            .set_env("FAKE_HOLE_RESOLVE_JSON", &resolved.display().to_string());
+        let files = network_files(
+            &f.hole.runner(),
+            &f.project,
+            NetworkSetting::Allow,
+            Some("claude:work"),
+            Some(&f.project),
+        );
+        assert!(files.global.problem.is_some(), "{files:?}");
+        assert!(files.profile_entries.is_empty(), "{files:?}");
     }
 
     #[test]

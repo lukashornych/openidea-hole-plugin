@@ -386,7 +386,9 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
             if !DIALOGS.contains(&dialog.as_str()) {
                 return error_reply(&id, &format!("Unknown dialog '{dialog}'"));
             }
-            let opened = store::set(&store::dialog_state(&dialog), &state)
+            // an offer a dialog of an earlier opening left (its close never came) is not this opening's
+            let opened = store::set(&store::close_offer(&dialog), &Value::Null)
+                .and_then(|()| store::set(&store::dialog_state(&dialog), &state))
                 .and_then(|()| host::reveal_view(&dialog));
             match opened {
                 Ok(()) => reply(&id, &Empty {}),
@@ -1081,6 +1083,73 @@ mod tests {
         let off = start(id);
         assert_eq!(off["tracking"], Value::Null);
         assert_eq!(off["trackingOff"], Value::Null);
+    }
+
+    #[test]
+    fn the_network_and_libraries_requests_run_in_tasks_and_validate_their_input() {
+        let hole = FakeHole::install();
+        let host = tracking_host(&hole);
+        let dir = project(&hole);
+        hole.put_instance("r8tq2c", "running");
+        hole.set_env(
+            "FAKE_HOLE_MODIFY_BASE",
+            "network.allow=example.com:80,443@global",
+        );
+        let listed = ask(
+            &hole,
+            &format!(
+                r#"{{"hole": 1, "kind": "request", "id": "m", "type": "modify", "operation": "list",
+                "projectDirectory": "{dir}", "instanceId": "r8tq2c", "setting": "network.allow"}}"#
+            ),
+        );
+        assert_eq!(listed["ok"], true, "{listed}");
+        assert_eq!(listed["entries"][0]["entry"], "example.com:80,443");
+        assert_eq!(host.tasks()[0].title, "Hole network");
+
+        let files = ask(
+            &hole,
+            &format!(
+                r#"{{"hole": 1, "kind": "request", "id": "l", "type": "libraryFiles", "projectDirectory": "{dir}"}}"#
+            ),
+        );
+        assert_eq!(files["ok"], true, "{files}");
+        assert_eq!(files["merged"], serde_json::json!([]));
+
+        let refused = ask(
+            &hole,
+            &format!(
+                r#"{{"hole": 1, "kind": "request", "id": "e", "type": "editLibrary", "scope": "project",
+                "projectDirectory": "{dir}", "edit": "add", "hostPath": "~/lib", "mountPath": "relative"}}"#
+            ),
+        );
+        assert_eq!(refused["ok"], false, "{refused}");
+
+        let bad_key = ask(
+            &hole,
+            r#"{"hole": 1, "kind": "request", "id": "p", "type": "savePageState", "key": "../x", "value": 1}"#,
+        );
+        assert_eq!(bad_key["ok"], false);
+        ask(
+            &hole,
+            r#"{"hole": 1, "kind": "request", "id": "p", "type": "savePageState", "key": "network/r8tq2c", "value": ["a"]}"#,
+        );
+        let memory = ask(
+            &hole,
+            r#"{"hole": 1, "kind": "request", "id": "p", "type": "pageState", "key": "network/r8tq2c"}"#,
+        );
+        assert_eq!(memory["state"], serde_json::json!(["a"]));
+
+        // an ID that is not one is not kept for the close
+        ask(
+            &hole,
+            r#"{"hole": 1, "kind": "request", "id": "o", "type": "offerRestartOnClose", "dialog": "network", "instanceId": "--all"}"#,
+        );
+        assert!(!host.storage().contains_key("close-offer/network"));
+        let unknown = ask(
+            &hole,
+            r#"{"hole": 1, "kind": "request", "id": "o", "type": "offerRestartOnClose", "dialog": "other", "instanceId": "r8tq2c"}"#,
+        );
+        assert_eq!(unknown["ok"], false);
     }
 
     #[test]

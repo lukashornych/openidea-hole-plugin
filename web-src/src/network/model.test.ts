@@ -71,7 +71,11 @@ describe("library rows", () => {
   it("list the files, this start and the profile, and mark duplicates", () => {
     const rows = libraryRows(files, [{ path: "/opt/x:/x", readWrite: true }, { path: " ", readWrite: false }], "/work/app", "work", undefined);
     expect(rows.map(sourceText)).toEqual(["global", "project", "project (overrides global)", "this start", "profile 'work'"]);
-    expect(rows[0].duplicateOf).toBe("/home/user/lib");
+    expect(rows[0].warning).toBe("Same directory as /home/user/lib (project) — Hole mounts only one of them");
+    expect(rows[3].warning).toBeUndefined();
+    const sameAsStart = libraryRows(files, [{ path: "~/lib:/l", readWrite: false }], "/work/app", undefined, undefined);
+    expect(sameAsStart[0].warning).toBe("Given with --library for this start, which wins over the settings");
+    expect(sameAsStart[3].warning).toBeUndefined();
     expect(rows[3]).toMatchObject({ hostPath: "/opt/x", mountPath: "/x", readWrite: true });
   });
 

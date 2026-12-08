@@ -294,9 +294,11 @@ sandbox, but not saved to the global settings: <reason>*; the runtime entries st
 
 > **OpenIDEA:** no IDE document behind the edit, so no undo and no merging with unsaved editor edits. The global file
 > is written under the optional `fs.write:~/.hole` permission, a project file inside the IDE project under
-> `project.write`. A file the plugin may not write (not permitted, or a project file outside the IDE project, e.g. of a
-> worktree or external sandbox) disables its *Also Save to …* item with the reason. The popup and the Add input are
-> drawn inside the dialog.
+> `project.write`. A project file outside the IDE project (e.g. of a worktree or external sandbox) disables its *Also
+> Save to …* item with the reason. A refused permission cannot be told in advance (the plugin API has no query for
+> it): the save fails after the runtime add, and the window says *Allowed in this sandbox, but not saved to the …
+> settings: the plugin may not write … (fs.write:~/.hole)* as for any other failed save. The popup and the Add input
+> are drawn inside the dialog, and Escape closes them wherever the focus is.
 
 #### Saved entries
 

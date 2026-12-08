@@ -85,3 +85,65 @@ describe("FavouritesPopup", () => {
     render(null, root);
   });
 });
+
+describe("the Network dialog", () => {
+  const file = (path: string) => ({ path, exists: true, problem: null, notWritable: null });
+
+  it("removes what it can, tells what failed, reloads and offers the restart before editing", async () => {
+    const { NetworkDialog } = await import("./NetworkDialog");
+    const { act } = await import("preact/test-utils");
+    const calls: string[] = [];
+    const client = fakeClient({
+      dialogState: () =>
+        Promise.resolve({ instanceId: "r8tq2c", projectDirectory: "/work/app", agentSpec: "claude", folder: "app", unrestricted: false }),
+      modify: vi.fn((operation: string) => {
+        calls.push(`modify ${operation}`);
+        if (operation === "remove") return Promise.resolve({ failure: { failure: "notRunning", message: "not running" } });
+        return Promise.resolve({
+          entries: [
+            { entry: "a.example.com:80,443", source: "runtime" },
+            { entry: "b.example.com:80,443", source: "settings" },
+          ],
+          blocked: [],
+        });
+      }),
+      networkFiles: () =>
+        Promise.resolve({
+          global: file("/home/user/.hole/settings.json"),
+          project: file("/work/app/.hole/settings.json"),
+          globalEntries: ["b.example.com:80,443"],
+          projectEntries: [],
+          profileEntries: [],
+        }),
+      editEntries: vi.fn(() => {
+        calls.push("editEntries");
+        return Promise.resolve(undefined);
+      }),
+      offerRestartOnClose: vi.fn(() => {
+        calls.push("offer");
+        return Promise.resolve();
+      }),
+      savePageState: vi.fn(() => Promise.resolve()),
+    } as unknown as Partial<PluginClient>);
+    const root = document.createElement("div");
+    document.body.append(root);
+    const settle = () => act(() => new Promise((r) => setTimeout(r)));
+    act(() => render(<NetworkDialog client={client} close={() => {}} />, root));
+    await settle();
+    const rows = root.querySelectorAll<HTMLTableRowElement>("tbody tr");
+    expect(rows).toHaveLength(2);
+    act(() => rows[0].click());
+    act(() => {
+      rows[1].dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }));
+    });
+    const remove = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent === "Remove");
+    act(() => remove()[0].click());
+    calls.length = 0;
+    act(() => remove().at(-1)!.click());
+    await settle();
+    expect(calls.indexOf("offer")).toBeLessThan(calls.indexOf("editEntries"));
+    expect(calls).toContain("modify list");
+    expect(root.textContent).toContain("not running");
+    expect(client.savePageState).toHaveBeenCalledWith("network/r8tq2c", ["b.example.com:80,443"]);
+  });
+});

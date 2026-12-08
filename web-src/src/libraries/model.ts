@@ -14,8 +14,11 @@ export interface LibraryRow {
   profile?: string;
   /** Differs from what the sandbox started with: applies on the next start. */
   restartToApply: boolean;
-  /** Another row names the same directory under another key. */
-  duplicateOf?: string;
+  /**
+   * Another row names the same directory: a `--library` value of this start wins over the files; between two
+   * file keys Hole mounts only one of them.
+   */
+  warning?: string;
 }
 
 /** What the files held when the dialog first opened for the instance: key → `mount|rw`. */
@@ -105,9 +108,14 @@ export function libraryRows(
   }
   const resolved = rows.map((row) => resolveHost(row.hostPath, files.home, projectDirectory));
   rows.forEach((row, i) => {
-    if (row.source === "removed") return;
-    const other = rows.findIndex((r, j) => j !== i && r.source !== "removed" && resolved[j] === resolved[i] && r.hostPath !== row.hostPath);
-    if (other >= 0) row.duplicateOf = rows[other].hostPath;
+    if (row.source === "removed" || row.source === "thisStart") return;
+    const same = rows.filter((r, j) => j !== i && r.source !== "removed" && resolved[j] === resolved[i]);
+    if (same.some((r) => r.source === "thisStart")) {
+      row.warning = "Given with --library for this start, which wins over the settings";
+    } else if (same.length) {
+      const others = same.map((r) => `${r.hostPath} (${sourceText({ ...r, restartToApply: false })})`).join(", ");
+      row.warning = `Same directory as ${others} — Hole mounts only one of them`;
+    }
   });
   return rows;
 }

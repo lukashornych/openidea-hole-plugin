@@ -1,10 +1,12 @@
 import { render } from "preact";
+import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type AppProps, type AppServices, type TerminalView } from "./App";
 import type { Favourite } from "./favourites/model";
 import { defaultConfig } from "./protocol";
 import { type Pty, SessionManager, type StartServices, type Terminals } from "./session/manager";
 import { MetadataPoller } from "./session/poller";
+import { instance } from "./session/testing";
 
 const terminals: Terminals & TerminalView = {
   write() {},
@@ -113,5 +115,30 @@ describe("App", () => {
     expect(button(root, "Restart").disabled).toBe(true);
     root.querySelector<HTMLButtonElement>(".tab-action")!.click();
     expect(props.onFavourites).toHaveBeenCalled();
+  });
+
+  it("asks about the restart at every offer, also twice for one instance", async () => {
+    const list = vi.fn(() => Promise.resolve([instance("r8tq2c", "running")]));
+    manager = new SessionManager(
+      (manager as unknown as { services: StartServices }).services,
+      pty,
+      new MetadataPoller(list, 10, 10),
+      terminals,
+    );
+    await manager.start(defaultConfig(), "agent");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(manager.views()[0].state).toBe("running");
+    const shown = vi.fn();
+    const offer = () =>
+      act(() => {
+        render(<App {...props} manager={manager} restartOffer={{ instanceId: "r8tq2c" }} onRestartOfferShown={shown} />, root);
+      });
+    offer();
+    expect(root.textContent).toContain("Restart 'claude' in 'demo'");
+    act(() => button(root, "Cancel").click());
+    expect(root.textContent).not.toContain("Restart 'claude' in 'demo'");
+    offer();
+    expect(root.textContent).toContain("Restart 'claude' in 'demo'");
+    expect(shown).toHaveBeenCalledTimes(2);
   });
 });

@@ -155,6 +155,63 @@ mod tests {
     }
 
     #[test]
+    fn a_closed_dialog_forgets_its_state_and_offers_the_restart_once() {
+        let host = MockHost::install().with_capabilities(&["storage"]);
+        let mut plugin = HolePlugin;
+        let send = |plugin: &mut HolePlugin, view: &str, request: &str| {
+            plugin
+                .handle(view, ViewEvent::Message(request.into()), &host.invocation())
+                .unwrap();
+        };
+        send(
+            &mut plugin,
+            VIEW,
+            r#"{"hole": 1, "kind": "request", "id": "1", "type": "openDialog", "dialog": "network", "state": {"instanceId": "r8tq2c"}}"#,
+        );
+        send(
+            &mut plugin,
+            "network",
+            r#"{"hole": 1, "kind": "request", "id": "2", "type": "offerRestartOnClose", "dialog": "network", "instanceId": "r8tq2c"}"#,
+        );
+        let closed = || ViewEvent::Other {
+            kind: "closed".into(),
+            data: "{}".into(),
+        };
+        plugin
+            .handle("network", closed(), &host.invocation())
+            .unwrap();
+        let (view, event) = host.view_messages().pop().unwrap();
+        assert_eq!(view, VIEW);
+        assert!(
+            event.contains("\"offerRestart\"") && event.contains("r8tq2c"),
+            "{event}"
+        );
+        assert!(host.storage().is_empty(), "{:?}", host.storage());
+        let before = host.view_messages().len();
+        plugin
+            .handle("network", closed(), &host.invocation())
+            .unwrap();
+        assert_eq!(host.view_messages().len(), before, "offered once");
+
+        // an offer an earlier opening left behind is dropped by the next opening
+        send(
+            &mut plugin,
+            "network",
+            r#"{"hole": 1, "kind": "request", "id": "3", "type": "offerRestartOnClose", "dialog": "network", "instanceId": "r8tq2c"}"#,
+        );
+        send(
+            &mut plugin,
+            VIEW,
+            r#"{"hole": 1, "kind": "request", "id": "4", "type": "openDialog", "dialog": "network", "state": {"instanceId": "k3m9xz"}}"#,
+        );
+        let before = host.view_messages().len();
+        plugin
+            .handle("network", closed(), &host.invocation())
+            .unwrap();
+        assert_eq!(host.view_messages().len(), before);
+    }
+
+    #[test]
     fn refuses_unknown_views_and_commands() {
         let host = MockHost::install();
         let mut plugin = HolePlugin;

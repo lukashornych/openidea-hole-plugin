@@ -161,11 +161,13 @@ window), so:
   case where two IDE windows could both start;
 - `favouritesChanged` is meant for every window; `offerRestart` names an instance only one window has.
 
-**Dialogs** (`[[contributes.dialogs]]`): `new-sandbox`, `edit-favourites` (modal), `favourites` and `locations`
-(popups, centred). Each is its own page (`web-src/<id>.html` → `src/dialogs/<Component>.tsx`) with its own channel;
+**Dialogs** (`[[contributes.dialogs]]`): `new-sandbox`, `edit-favourites`, `network`, `libraries` (modal),
+`favourites` and `locations` (popups, centred). Each is its own page (`web-src/<id>.html` → `src/dialogs/<Component>.tsx`) with its own channel;
 the code answers the view that asked (`lib.rs` passes the view to `post_view_message`). A dialog opens with the state
 the opener stored (`openDialog`), so the stateless code never has to remember it; the state is deleted when the dialog
-closes (the `closed` view event), because a config may hold agent arguments. The commands *Hole: New Sandbox…*
+closes (the `closed` view event), because a config may hold agent arguments. `dialog/<id>` and `close-offer/<dialog>`
+are one key per dialog for every IDE window: the same dialog open in two windows at once shares them (an opening drops
+an offer an earlier opening left behind). The commands *Hole: New Sandbox…*
 and *Hole: Start Favourite…* bring the tool window to the front and open `new-sandbox` / `favourites`.
 
 **Storage** (`store.rs`, the `storage` capability): `favourites/global`, `favourites/project/<FNV-1a hash of the
