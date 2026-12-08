@@ -147,7 +147,7 @@ both test suites parse the fixtures in `tests/protocol/`, so the definitions can
 | `pasteImage` | `instanceId`, `name` (`[0-9a-z-]`), `data` (PNG, base64) | `path` in the sandbox (`/tmp/hole-idea-paste/<name>.png`) |
 | `cleanupFolders` | `instanceId`, `agent?` | `lastSession` (with `agent`: the hook's last event, read first), then `rm -rf` of the instance's paste and session folders |
 | `sweepFolders` | — | — (folders of instances not in `hole list`, older than 10 minutes) |
-| `pathStates` | `paths` (absolute) | `states`: `file`, `directory` or null (missing, or the plugin may not look) |
+| `pathStates` | `paths` (absolute; the first 200) | `states`: `file`, `directory` or null (missing, or the plugin may not look) |
 
 **Events** go from the code to the tool window: `{"hole": 1, "kind": "event", "type": "startSandbox" |
 "favouritesChanged" | "offerRestart", …}`. A dialog never talks to the tool window directly: it asks the code, which

@@ -569,7 +569,9 @@ the IDE reads the clipboard; nothing inside the sandbox can read it (writing to 
 - **Paste folder**: `<plugin directory>/paste/<instance ID>/` (the plugin directory is private, `0700`), mounted
   read-only with `--library <folder>:/tmp/hole-idea-paste` after the user's libraries; the command preview shows it.
   It is created before every `hole start` (also the duplicate-ID retry and a restart, which get a new folder) and
-  deleted when the process has exited. Folders left behind (page reloaded, IDE killed) are removed when the tool
+  deleted when the process has exited (with OpenIDEA: when the tab's terminal ends, a moment before Hole finishes its
+  teardown). The folder is `0755`, the images are owner-only (the plugin's file API), which a container reads where
+  Hole maps the host user (Linux) or the VM shares files as that user (macOS). Folders left behind (page reloaded, IDE killed) are removed when the tool
   window opens: those not of a running instance in `hole list --json` and older than 10 minutes.
 - **Off**: when *Image paste* is unticked, the folder path contains `:` or `$` (Hole cannot mount it), it cannot be
   created, or `process:mkdir` is not granted, the sandbox starts without the mount; a paste of an image then tells the
@@ -636,6 +638,10 @@ padding), and the continuation is the first token of the cell at the same positi
 table line. A horizontal rule (`├───┼───┤`) starts a new table row, so no cell continues across it.
 
 Other layouts (a path split across columns, other programs' own wrapping) are not joined.
+
+> **OpenIDEA:** a line is scanned when the mouse is over it, together with the 12 logical lines before it, so a
+> path whose parts span more lines than that is not joined. Columns count screen cells (a wide character takes two).
+> The continuation also keeps its own link when it is an existing path and the joined one is not a file.
 
 ### Opening files
 

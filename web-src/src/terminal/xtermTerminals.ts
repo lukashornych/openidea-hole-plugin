@@ -28,8 +28,8 @@ export interface TerminalEvents {
   openPath(path: string, line?: number, column?: number): void;
 }
 
-/** How many logical lines before a line its link scan reads (a fragment lives for two lines more). */
-const LINES_BEFORE = 3;
+/** How many logical lines before a line its link scan reads: a path wrapped in a table cell may span many. */
+const LINES_BEFORE = 12;
 
 interface Entry {
   terminal: Terminal;
@@ -106,28 +106,31 @@ export class XtermTerminals implements Terminals {
     const current = logicalLine(buffer, y - 1);
     if (!current) return undefined;
     // the scanner reads the lines before, so a wrapped path's first part is known
-    const before: string[] = [];
+    const before: LogicalLine[] = [];
     let row = current.startRow - 1;
     while (row >= 0 && before.length < LINES_BEFORE) {
       const line = logicalLine(buffer, row);
       if (!line) break;
-      before.unshift(line.text);
+      before.unshift(line);
       row = line.startRow - 1;
     }
     const scanner = new PathScanner(() => terminal.cols);
-    for (const line of before) scanner.scan(line);
-    const candidates = scanner.scan(current.text);
+    for (const line of before) scanner.scan(line.text, line.column);
+    const candidates = scanner.scan(current.text, current.column);
     if (!candidates.length) return undefined;
     const paths = candidates.map((c) => resolvePath(c.path, directory));
     const states = await this.events.pathStates(paths);
+    // a joined path that is a file wins over the token's own candidate at the same place
+    const joinedStarts = new Set(candidates.filter((c, i) => c.joined && states[i] === "file").map((c) => c.start));
     const links: ILink[] = [];
     candidates.forEach((candidate, i) => {
       const state = states[i];
       if (!state || (candidate.joined && state !== "file")) return;
-      const at = (offset: number) => ({
-        x: (offset % terminal.cols) + 1,
-        y: current.startRow + Math.floor(offset / terminal.cols) + 1,
-      });
+      if (!candidate.joined && joinedStarts.has(candidate.start)) return;
+      const at = (offset: number) => {
+        const cell = current.cells[Math.min(offset, current.cells.length - 1)] ?? { row: 0, col: 0 };
+        return { x: cell.col + 1, y: current.startRow + cell.row + 1 };
+      };
       links.push({
         range: { start: at(candidate.start), end: at(Math.max(candidate.start, candidate.end - 1)) },
         text: current.text.slice(candidate.start, candidate.end),
@@ -213,21 +216,50 @@ export class XtermTerminals implements Terminals {
   }
 }
 
-/** The logical line a buffer row belongs to: its soft-wrapped rows joined. */
-function logicalLine(buffer: IBuffer, row: number): { text: string; startRow: number } | undefined {
+interface LogicalLine {
+  text: string;
+  startRow: number;
+  /** The cell of each string unit: its row below `startRow` and its column (both 0-based). */
+  cells: { row: number; col: number }[];
+  /** The 1-based screen column of the character at a string index. */
+  column(index: number): number;
+}
+
+/**
+ * The logical line a buffer row belongs to: its soft-wrapped rows joined, with the cell of every string unit (a
+ * wide character is one or two units but two cells, so a string offset is not a column).
+ */
+function logicalLine(buffer: IBuffer, row: number): LogicalLine | undefined {
   let start = row;
   while (start > 0 && buffer.getLine(start)?.isWrapped) start--;
   if (!buffer.getLine(start)) return undefined;
   let text = "";
+  const cells: { row: number; col: number }[] = [];
   let r = start;
   for (;;) {
     const line = buffer.getLine(r);
     if (!line) break;
     const next = buffer.getLine(r + 1);
+    let rowText = "";
+    const rowCells: { row: number; col: number }[] = [];
+    for (let x = 0; x < line.length; x++) {
+      const cell = line.getCell(x);
+      // the second cell of a wide character
+      if (!cell || cell.getWidth() === 0) continue;
+      const chars = cell.getChars() || " ";
+      rowText += chars;
+      for (let k = 0; k < chars.length; k++) rowCells.push({ row: r - start, col: x });
+    }
     // a wrapped row keeps its trailing cells: the next row continues it
-    text += line.translateToString(!next?.isWrapped);
+    if (!next?.isWrapped) {
+      const trimmed = rowText.replace(/\s+$/u, "");
+      rowCells.length = trimmed.length;
+      rowText = trimmed;
+    }
+    text += rowText;
+    cells.push(...rowCells);
     if (!next?.isWrapped) break;
     r++;
   }
-  return { text, startRow: start };
+  return { text, startRow: start, cells, column: (index) => (cells[index]?.col ?? index) + 1 };
 }

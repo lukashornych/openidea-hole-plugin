@@ -55,9 +55,27 @@ describe("path links", () => {
   it("joins a path the agent wrapped at the right edge", () => {
     const scanner = new PathScanner(() => COLUMNS);
     scanner.scan(edgeLine("  - src/main/PublishedCampaignSer"));
+    // the token keeps its own candidate: the joined one is linked only when it is a file
     expect(paths(scanner, "    vice.java:3 (published)")).toEqual([
       ["vice.java:3", "src/main/PublishedCampaignService.java", true, 3, undefined],
+      ["vice.java:3", "vice.java", false, 3, undefined],
     ]);
+  });
+
+  it("keeps a line's first path and the fragment when the line in between starts with a word", () => {
+    const scanner = new PathScanner(() => 40);
+    scanner.scan("changed crates/hole-core/src/paths.rs");
+    expect(paths(scanner, "README.md was also changed").map((p) => p[1])).toContain("README.md");
+    expect(scanner.scan("  vice.java").some((c) => c.joined)).toBe(true);
+  });
+
+  it("tells the edge by the screen column, not the string index, after wide characters", () => {
+    const line = "✅✅ src/main/Shop";
+    // each ✅ takes two cells: the path ends at the right edge of 20 columns, though the string is 17 long
+    const column = (i: number) => (i < 2 ? 2 * i : i + 2) + 1;
+    const scanner = new PathScanner(() => 20);
+    scanner.scan(line, column);
+    expect(scanner.scan("  .java").find((c) => c.joined)?.path).toBe("src/main/Shop.java");
   });
 
   it("joins a path wrapped over three lines and after a slash", () => {

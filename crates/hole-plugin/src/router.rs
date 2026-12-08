@@ -247,6 +247,11 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
             name,
             data,
         } => {
+            // the size first: a 10 MB image is about 13 Mi characters of base64, decoded in this call
+            if data.len() > folders::MAX_IMAGE / 3 * 4 + 4 {
+                return error_reply(&id, "the image is larger than 10 MB");
+            }
+            let _task = host::begin_task("Pasting an image into a Hole sandbox", false);
             let written = folders::decode_base64(&data)
                 .ok_or_else(|| "the image could not be read".to_owned())
                 .and_then(|png| folders::write_image(&instance_id, &name, &png));
@@ -1158,6 +1163,30 @@ mod tests {
             r#"{"hole": 1, "kind": "request", "id": "o", "type": "offerRestartOnClose", "dialog": "other", "instanceId": "r8tq2c"}"#,
         );
         assert_eq!(unknown["ok"], false);
+    }
+
+    #[test]
+    fn an_oversized_image_is_refused_before_it_is_decoded_and_path_states_need_absolute_paths() {
+        let hole = FakeHole::install();
+        let host = tracking_host(&hole);
+        let data = "A".repeat(folders::MAX_IMAGE / 3 * 4 + 8);
+        let refused = ask(
+            &hole,
+            &format!(
+                r#"{{"hole": 1, "kind": "request", "id": "i", "type": "pasteImage", "instanceId": "k3x9a2", "name": "a", "data": "{data}"}}"#
+            ),
+        );
+        assert_eq!(refused["error"], "the image is larger than 10 MB");
+        assert!(host.tasks().is_empty());
+        let dir = project(&hole);
+        host.add_file(&format!("{dir}/a.txt"), "x");
+        let states = ask(
+            &hole,
+            &format!(
+                r#"{{"hole": 1, "kind": "request", "id": "s", "type": "pathStates", "paths": ["{dir}/a.txt", "a.txt", "{dir}/none"]}}"#
+            ),
+        );
+        assert_eq!(states["states"], serde_json::json!(["file", null, null]));
     }
 
     #[test]

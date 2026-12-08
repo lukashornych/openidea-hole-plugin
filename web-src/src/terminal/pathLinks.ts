@@ -59,12 +59,17 @@ interface Fragment {
 
 export class PathScanner {
   private fragments = new Map<number, Fragment>();
+  private columnOf?: (index: number) => number;
 
   /** @param columns the terminal's width, 0 when unknown (then no plain line counts as wrapped) */
   constructor(private readonly columns: () => number) {}
 
-  /** The candidates of the next line. */
-  scan(line: string): Candidate[] {
+  /**
+   * The candidates of the next line. `columnOf(i)` is the 1-based screen column of the character at string index
+   * `i` (a wide character takes two columns, so the index alone does not tell); by default the index counts.
+   */
+  scan(line: string, columnOf?: (index: number) => number): Candidate[] {
+    this.columnOf = columnOf;
     const candidates: Candidate[] = [];
     if (line.length > MAX_LINE_LENGTH) return candidates;
     const text = line.replace(/\s+$/u, "");
@@ -83,13 +88,11 @@ export class PathScanner {
       if (box) {
         // only the first token of a box continues the fragment of the box before it
         const pending = text.slice(box.start, start).trim() === "" ? this.fragments.get(box.key) : undefined;
-        if (pending) {
-          candidates.push({ path: pending.text + path, start, end, ...position, joined: true });
-          this.fragments.delete(box.key);
-        }
+        // the joined path is linked only when it is a file, so the token keeps its own candidate, and the
+        // fragment stays until it ages out (a line in between may start with any word)
+        if (pending) candidates.push({ path: pending.text + path, start, end, ...position, joined: true });
         const fragment = this.fragmentEndingAt(text, box, start, start + path.length, match[2] !== undefined, path, pending);
         if (fragment) next.set(box.key, { text: fragment, age: 0 });
-        if (pending) continue;
       }
       // a bare word is not worth a file lookup
       if ((!path.includes("/") && !path.includes(".")) || NUMBER.test(path)) continue;
@@ -130,7 +133,7 @@ export class PathScanner {
     const width = this.columns();
     if (width <= 0) return false;
     // the text of soft-wrapped lines is joined, so the column is the one in the last screen line
-    const column = ((textEnd - 1) % width) + 1;
+    const column = this.columnOf ? this.columnOf(textEnd - 1) : ((textEnd - 1) % width) + 1;
     return column >= width - EDGE_SLACK;
   }
 }
@@ -171,7 +174,7 @@ function textEndOf(text: string, box: Box): number {
   return end;
 }
 
-/** A path as the sandbox's project directory resolves it; undefined for `~` and `$` paths. */
+/** A path as the sandbox's project directory resolves it: absolute as it is, relative against the directory. */
 export function resolvePath(path: string, projectDirectory: string): string {
   const absolute = path.startsWith("/") ? path : `${projectDirectory.replace(/\/$/, "")}/${path}`;
   const parts: string[] = [];

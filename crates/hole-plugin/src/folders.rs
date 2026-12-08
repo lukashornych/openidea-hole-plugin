@@ -60,10 +60,13 @@ pub fn create(runner: &impl CliRunner, kind: Kind, instance: &str) -> Result<Str
         return Err(reason.to_owned());
     }
     let mut args = vec!["-p".to_owned()];
-    if kind == Kind::Session {
-        // the sandbox's agent appends to it, possibly as another user; the plugin directory is the owner's only
-        args.extend(["-m".to_owned(), "777".to_owned()]);
-    }
+    // a container user with another UID reads the paste folder and appends to the session folder; the plugin
+    // directory above them is the owner's only
+    let mode = match kind {
+        Kind::Paste => "755",
+        Kind::Session => "777",
+    };
+    args.extend(["-m".to_owned(), mode.to_owned()]);
     args.push(path.clone());
     match runner.run("mkdir", &args, TIMEOUT) {
         Ok(result) if result.is_success() => Ok(path),
@@ -230,6 +233,61 @@ mod tests {
         assert_eq!(
             write_image("k3x9a2", "a", &vec![0; MAX_IMAGE + 1]).unwrap_err(),
             "the image is larger than 10 MB"
+        );
+    }
+
+    /// Records the commands instead of running them.
+    #[derive(Default)]
+    struct Recorder(std::cell::RefCell<Vec<String>>);
+
+    impl CliRunner for Recorder {
+        fn run_with_env(
+            &self,
+            program: &str,
+            args: &[String],
+            _env: &[(String, String)],
+            _timeout: Duration,
+        ) -> Result<hole_core::cli::CliResult, hole_core::cli::CliError> {
+            self.0
+                .borrow_mut()
+                .push(format!("{program} {}", args.join(" ")));
+            Ok(hole_core::cli::CliResult {
+                command: Vec::new(),
+                exit_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        }
+    }
+
+    #[test]
+    fn folders_are_made_with_their_modes_and_removed_by_computed_paths_only() {
+        let _host = MockHost::install();
+        let root = fs::plugin_dir().unwrap();
+        let runner = Recorder::default();
+        create(&runner, Kind::Paste, "k3x9a2").unwrap();
+        create(&runner, Kind::Session, "k3x9a2").unwrap();
+        remove(&runner, "k3x9a2");
+        remove(&runner, "../etc");
+        assert_eq!(
+            *runner.0.borrow(),
+            vec![
+                format!("mkdir -p -m 755 {root}/paste/k3x9a2"),
+                format!("mkdir -p -m 777 {root}/session/k3x9a2"),
+                format!("rm -rf {root}/paste/k3x9a2"),
+                format!("rm -rf {root}/session/k3x9a2"),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_image_is_written_into_the_paste_folder() {
+        let host = MockHost::install();
+        let root = fs::plugin_dir().unwrap();
+        host.add_external_file(&format!("{root}/paste/k3x9a2/.keep"), "");
+        assert_eq!(
+            write_image("k3x9a2", "20261208-101503-1", b"\x89PNG").unwrap(),
+            "/tmp/hole-idea-paste/20261208-101503-1.png"
         );
     }
 

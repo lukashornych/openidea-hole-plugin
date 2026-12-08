@@ -63,7 +63,11 @@ async function pasteImage(tabId: string, image: File): Promise<void> {
   try {
     const data = await pngBase64(image);
     const saved = await pluginClient.pasteImage(tab.instanceId, pasteName(new Date(), ++pastes), data);
-    if (saved.path) manager?.input(tabId, typedPath(saved.path, terminals.bracketedPaste(tabId)));
+    // the tab may have restarted meanwhile: the path is of the program the image was pasted into
+    const now = tabOf(tabId);
+    if (saved.path && (now?.instanceId !== tab.instanceId || !now.pasteFolder)) {
+      pluginClient.notify("warning", "Image not pasted", "The sandbox ended before the image was pasted.");
+    } else if (saved.path) manager?.input(tabId, typedPath(saved.path, terminals.bracketedPaste(tabId)));
     else pluginClient.notify("warning", "Image not pasted", saved.error ?? "The image could not be saved.");
   } catch (e) {
     pluginClient.notify("warning", "Image not pasted", `The image could not be read: ${String(e)}`);
