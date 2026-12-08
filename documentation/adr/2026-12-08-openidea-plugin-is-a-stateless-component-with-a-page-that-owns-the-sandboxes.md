@@ -1,7 +1,7 @@
 ---
 title: The OpenIDEA plugin is a stateless Rust component with a Preact page that owns the sandboxes
 date: 2026-12-08
-updated: 2026-12-08 22:00
+updated: 2026-12-08 23:30
 status: accepted
 kind: feature
 issues: []
@@ -86,8 +86,8 @@ OpenIDEA's plugin API (1.21, OpenIDEA 0.1.58) differs from IntelliJ's in ways th
 
 ## Verification
 
-- `cargo test` (hole-core 141 + 1 ignored `real_hole`, hole-plugin 49) against the fake `hole`, `cargo clippy -D
-  warnings`, `pnpm -C web-src test` (98) and `lint`, `scripts/build.sh` with `openidea-plugin check` — all green in the
+- `cargo test` (hole-core 142 + 1 ignored `real_hole`, hole-plugin 53) against the fake `hole`, `cargo clippy -D
+  warnings`, `pnpm -C web-src test` (103) and `lint`, `scripts/build.sh` with `openidea-plugin check` — all green in the
   development sandbox (Linux) on 2026-12-08.
 - The M1 spike on a macOS host with OpenIDEA 0.1.58 and Hole 2.8.0 (2026-12-08): results in
   `documentation/developer/platform.md` (*Spike*), decision *go*.
@@ -108,6 +108,17 @@ OpenIDEA's plugin API (1.21, OpenIDEA 0.1.58) differs from IntelliJ's in ways th
 - *Libraries…* stays disabled for an exited tab although it can be restarted from its header.
 - A refused `fs.write` / `project.write` shows only after the runtime add (the API has no capability query).
 - Session tracking reads only `~/.claude` / `~/.codex`; an agent folder elsewhere is not tracked.
+- Agent session files are read whole through the IDE (16 MiB cap): a longer Claude transcript is not offered and a
+  Restart does not continue it; the reference reads only a file's head. `HostFiles::list` / `modified` use the `fs`
+  grants only, so an agent folder inside the IDE project lists nothing. The project directory is not resolved to its
+  real path (Claude encodes the real one).
+- *New Session* chosen while the sessions load does not cancel the listing; `prepareStart` waits behind it.
+- A link to a file outside the project opens it with `xdg-open` / `open -t`; the path was printed by the sandbox, and
+  on Linux `xdg-open` acts by the file's type. Copying the path instead for link clicks was considered and deferred.
+- The status bar item `hole-clipboard` (*Hole: copied N characters…*) stays until the window closes; an OSC 52
+  payload over xterm.js's own 10 M limit is dropped by xterm.js without the *too large* status.
+- A pasted image of up to 10 MB is about 13 Mi characters in one page message; the spike measured messages only up
+  to 4 Mi.
 
 ## Timeline
 
