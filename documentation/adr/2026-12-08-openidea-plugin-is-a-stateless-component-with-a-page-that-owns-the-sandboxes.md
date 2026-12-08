@@ -1,7 +1,7 @@
 ---
 title: The OpenIDEA plugin is a stateless Rust component with a Preact page that owns the sandboxes
 date: 2026-12-08
-updated: 2026-12-09 00:30
+updated: 2026-12-09 01:30
 status: accepted
 kind: feature
 issues: []
@@ -65,6 +65,7 @@ OpenIDEA's plugin API (1.21, OpenIDEA 0.1.58) differs from IntelliJ's in ways th
 | Acknowledging PTY output to slow a burst down | The bridge never pauses the program; a fast burst over 256 Ki queued units ends the session anyway (spike item 2) | OpenIDEA adds back-pressure to the PTY bridge |
 | Reading the shell environment per start (IntelliJ `ShellEnvironment`) | The component has no environment; OpenIDEA reads the login shell at startup and on *File › Reload Environment* | The API exposes a re-read |
 | A native confirm/pick for in-page questions | It blocks the plugin while open, and with it the poll of every sandbox | — |
+| HTML drag and drop for moving tabs between panes | In the web view a `draggable` tab can be picked up, but no drop target accepts it (OpenIDEA 0.1.58, macOS host); pointer events and `elementFromPoint` do it instead | The web view supports HTML drag and drop |
 | Split panes with the IDE's tool-window split | Plugin views cannot use it, so the panes are drawn in the page (`session/panes.ts`) | The API lets plugin views split |
 | Sharing project favourites through the project (`.idea/hole.xml`) | No project-scoped storage; writing a file into the project needs `project.write` for every user | Users ask for shared favourites |
 | `fs.write` into `~/.hole` for the per-instance folders | A broad write grant for what the private plugin directory does without one | — |
@@ -88,12 +89,13 @@ OpenIDEA's plugin API (1.21, OpenIDEA 0.1.58) differs from IntelliJ's in ways th
 ## Verification
 
 - `cargo test` (hole-core 142 + 1 ignored `real_hole`, hole-plugin 53) against the fake `hole`, `cargo clippy -D
-  warnings`, `pnpm -C web-src test` (112) and `lint`, `scripts/build.sh` with `openidea-plugin check` — all green in the
+  warnings`, `pnpm -C web-src test` (113) and `lint`, `scripts/build.sh` with `openidea-plugin check` — all green in the
   development sandbox (Linux) on 2026-12-08.
 - The M1 spike on a macOS host with OpenIDEA 0.1.58 and Hole 2.8.0 (2026-12-08): results in
   `documentation/developer/platform.md` (*Spike*), decision *go*.
-- **Not yet run:** the manual scenarios of `documentation/developer/development.md` in OpenIDEA on the host (the
-  developer tests the whole plugin at once), the release workflow (no remote yet), Linux with a container user of
+- The developer ran the manual scenarios on the host and found no failure except tab drag and drop: an HTML drag
+  was picked up but could not be dropped in the web view (replaced by pointer events; not yet re-run).
+- **Not yet run:** the pointer drag of tabs in OpenIDEA, the release workflow (no remote yet), Linux with a container user of
   another UID for the session hook folder.
 
 ## Consequences & open follow-ups
