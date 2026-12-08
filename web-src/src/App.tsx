@@ -182,7 +182,7 @@ export function App(props: AppProps) {
   };
   /**
    * A tab pressed with the main button: past a few pixels of movement it is dragged. Pointer events, not HTML drag
-   * and drop: the IDE's web view never starts an HTML drag.
+   * and drop: in the IDE's web view an HTML drag can be picked up, but nothing accepts its drop.
    */
   const press = (tabId: string, x0: number, y0: number) => {
     let active = false;
