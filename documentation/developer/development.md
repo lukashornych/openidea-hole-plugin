@@ -147,7 +147,9 @@ closing, *Saved in* and the profile source with Hole 2.8.0); the Libraries dialo
 ⚠ duplicates, *restart to apply* after reopening, the restart offered after closing); image paste with a screenshot on the clipboard (Cmd+V on macOS; the path appears as a bracketed paste; with *Image
 paste* off a warning once), the paste folder gone after the sandbox ends, a path link (relative, absolute,
 `path:12:5`, a path Claude Code wrapped at the right edge or in a table cell), OSC 52 copy
-(`printf '\e]52;c;%s\a' "$(printf 'žluťoučký' | base64)"` in a debug shell), a path link after emoji or CJK text;
+(`printf '\e]52;c;%s\a' "$(printf 'žluťoučký' | base64)"` in a debug shell), a path link after emoji or CJK text; split panes (*Split Right* / *Split Down* / *Unsplit* from a tab's context menu,
+dragging a tab between panes and to each edge, dragging a divider, a new sandbox from each pane's `+` and from a
+dialog opened by it, closing the last tab of a pane, the sandbox keeping its session through every move);
 session tracking with
 Hole 2.8.0 and `"~/.claude": "~/.claude"` in `files.include` (the consent question at the first Claude Code start,
 *Track Sessions* / *Not Now* / Escape; the session popup with *Loading sessions…* at the next start, the filter, a

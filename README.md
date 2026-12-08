@@ -21,6 +21,9 @@ for the sandbox's network access.
 - **The *Hole* tool window**: one tab per sandbox, each running `hole start` in its own terminal (xterm.js), with the
   status, the agent's terminal title, Restart, Close and the sandbox information (instance ID). A sandbox that exits
   with an error stays as *Exited with code N* and can be restarted in place.
+- **Split panes**: sandboxes side by side — *Split Right* / *Split Down* / *Unsplit* in a tab's context menu, or drag a
+  tab to the edge of a pane or between the tabs of another one; panes nest, their dividers can be dragged, and moving
+  a tab never touches its sandbox.
 - **New Sandbox dialog** (*Hole: New Sandbox…*): agent, profile, project path (the IDE project, a sub-folder, a git
   worktree or any folder), Docker-in-Docker, unrestricted network, trust, rebuild, libraries, agent arguments, image
   paste; a preview of the command, links to Hole's settings files, *Start* and *Start in Debug Shell*.

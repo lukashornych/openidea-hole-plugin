@@ -141,4 +141,35 @@ describe("App", () => {
     expect(root.textContent).toContain("Restart 'claude' in 'demo'");
     expect(shown).toHaveBeenCalledTimes(2);
   });
+
+  it("splits a pane from the tab's context menu, each pane showing its own tab with its own +", async () => {
+    const attached: string[] = [];
+    let n = 0;
+    const services = (manager as unknown as { services: StartServices }).services;
+    const prepare = services.prepare;
+    services.prepare = async (...args) => ({ ...(await prepare(...args))!, instanceId: `r8tq2${++n}` });
+    await manager.start(defaultConfig(), "agent");
+    await manager.start(defaultConfig(), "agent");
+    const view = { ...terminals, attach: (id: string) => void attached.push(id) };
+    act(() => {
+      render(<App {...props} terminals={view} />, root);
+    });
+    expect(root.querySelectorAll(".pane")).toHaveLength(1);
+    const second = root.querySelectorAll<HTMLElement>(".tab")[1];
+    act(() => {
+      second.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 }));
+    });
+    act(() => {
+      button(root, "Split Right").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    });
+    const panes = root.querySelectorAll(".pane");
+    expect(panes).toHaveLength(2);
+    expect(root.querySelector(".split.row")).not.toBeNull();
+    expect([...panes].map((p) => p.querySelectorAll(".tab").length)).toEqual([1, 1]);
+    expect(root.querySelectorAll(".tab-action")).toHaveLength(2);
+    expect(new Set(attached)).toEqual(new Set(manager.views().map((t) => t.id)));
+    // closing the right one's tab drops its pane
+    act(() => manager.close(manager.views()[1].id));
+    expect(root.querySelectorAll(".pane")).toHaveLength(1);
+  });
 });

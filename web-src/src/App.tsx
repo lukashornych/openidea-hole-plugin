@@ -1,9 +1,10 @@
 /** The Hole tool window: the tab strip, the selected tab's header and terminal, or the empty state. */
-import type { ComponentChildren } from "preact";
-import { useEffect, useReducer, useState } from "preact/hooks";
+import { type ComponentChildren, Fragment, type JSX } from "preact";
+import { useEffect, useMemo, useReducer, useState } from "preact/hooks";
 import { type EmptyStateLine, type Favourite, type Favourites, emptyState } from "./favourites/model";
 import type { HoleCapability, Scope, SettingsFile, StartMode } from "./protocol";
 import { type SessionManager, type TabView, SessionManager as Manager } from "./session/manager";
+import { type Edge, type Node, Panes } from "./session/panes";
 import { restartQuestion, tabTitle, tooltip } from "./session/presentation";
 import { changes } from "./session/staged";
 import { Header } from "./ui/Header";
@@ -77,6 +78,15 @@ export function App(props: AppProps) {
   const [question, setQuestion] = useState<Question>();
   const [information, setInformation] = useState<string>();
   const starting = manager.isStarting();
+  const panes = useMemo(() => new Panes(), [manager]);
+  panes.sync(
+    tabs.map((tab) => tab.id),
+    selected,
+  );
+  const [, relayout] = useReducer((n: number, _: void) => n + 1, 0);
+  const [menu, setMenu] = useState<{ tabId: string; x: number; y: number }>();
+  const [dragging, setDragging] = useState<string>();
+  const [dropEdge, setDropEdge] = useState<{ pane: string; edge?: Edge }>();
 
   // after the render that showed the tab's terminal
   useEffect(() => {
@@ -149,52 +159,175 @@ export function App(props: AppProps) {
       : undefined;
   const informationTab = tabs.find((tab) => tab.id === information);
 
-  return (
-    <div class="window">
-      <div class="tabs" role="tablist">
-        {tabs.map((tab) => (
-          <TabButton
-            key={tab.id}
-            tab={tab}
-            selected={tab.id === selected}
-            onSelect={() => manager.select(tab.id)}
-            onClose={() => manager.close(tab.id)}
-          />
-        ))}
+  const tabOf = (id: string) => tabs.find((tab) => tab.id === id);
+  const endDrag = () => {
+    setDragging(undefined);
+    setDropEdge(undefined);
+  };
+  const edgeAt = (e: DragEvent, element: HTMLElement): Edge | undefined => {
+    const box = element.getBoundingClientRect();
+    const x = (e.clientX - box.left) / box.width;
+    const y = (e.clientY - box.top) / box.height;
+    const near = Math.min(x, 1 - x, y, 1 - y);
+    if (near > 0.3) return undefined;
+    if (near === x) return "left";
+    if (near === 1 - x) return "right";
+    return near === y ? "top" : "bottom";
+  };
+
+  /** A split, or a pane: its tab strip with its own `+`, and the body of the tab it shows. */
+  // called as a function, not a component: a component defined in here would remount every render
+  function paneTree(node: Node, corner: boolean): JSX.Element {
+    if (node.kind === "split") {
+      return (
+        <div class={`split ${node.direction}`}>
+          {node.children.map((child, i) => (
+            <Fragment key={child.id}>
+              {i > 0 && (
+                <div
+                  class="divider"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    const container = e.currentTarget.parentElement!;
+                    const size = node.direction === "row" ? container.clientWidth : container.clientHeight;
+                    let last = node.direction === "row" ? e.clientX : e.clientY;
+                    const move = (m: MouseEvent) => {
+                      const at = node.direction === "row" ? m.clientX : m.clientY;
+                      if (size > 0) panes.resize(node.id, i - 1, (at - last) / size);
+                      last = at;
+                      relayout();
+                    };
+                    const up = () => {
+                      document.removeEventListener("mousemove", move);
+                      document.removeEventListener("mouseup", up);
+                    };
+                    document.addEventListener("mousemove", move);
+                    document.addEventListener("mouseup", up);
+                  }}
+                />
+              )}
+              <div class="split-child" style={{ flexGrow: node.sizes[i] }}>
+                {/* the IDE draws its buttons in the top right corner of the tool window */}
+                {paneTree(child, corner && (node.direction === "row" ? i === node.children.length - 1 : i === 0))}
+              </div>
+            </Fragment>
+          ))}
+        </div>
+      );
+    }
+    const pane = node;
+    const strip = (
+      <div
+        class={`tabs${corner ? " corner" : ""}`}
+        role="tablist"
+        onDragOver={(e) => {
+          if (dragging) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          if (dragging) panes.moveTo(dragging, pane.id, pane.tabs.length);
+          endDrag();
+          relayout();
+        }}
+      >
+        {pane.tabs.map((id, index) => {
+          const tab = tabOf(id);
+          if (!tab) return null;
+          return (
+            <TabButton
+              key={id}
+              tab={tab}
+              selected={id === pane.shown}
+              focused={id === selected}
+              onSelect={() => manager.select(id)}
+              onClose={() => manager.close(id)}
+              onMenu={(x, y) => setMenu({ tabId: id, x, y })}
+              onDragStart={() => setDragging(id)}
+              onDragEnd={endDrag}
+              onDrop={() => {
+                if (dragging) panes.moveTo(dragging, pane.id, index);
+                endDrag();
+                relayout();
+              }}
+            />
+          );
+        })}
         <button
           type="button"
           class="tab-action"
           disabled={starting}
           title="New Sandbox or Favourite"
-          onClick={props.onFavourites}
+          onClick={() => {
+            panes.startIn(pane.id);
+            props.onFavourites();
+          }}
         >
           +
         </button>
       </div>
-      {tabs.map((tab) => (
-        <div key={tab.id} class="tab-body" hidden={tab.id !== selected}>
-          <Header
-            tab={tab}
-            now={Date.now()}
-            actions={{
-              restart,
-              close: (t) => manager.close(t.id),
-              toggleDocker: (t) => manager.toggleDocker(t.id),
-              toggleUnrestricted: (t) => manager.toggleUnrestricted(t.id),
-              showInformation: (t) => setInformation(t.id),
-              openSettingsFile: (t, scope) => void openSettingsFile(t, scope),
-              network: props.onNetwork,
-              libraries: props.onLibraries,
-            }}
-          />
-          <div
-            class="terminal"
-            ref={(element) => {
-              if (element && tab.id === selected) terminals.attach(tab.id, element);
-            }}
-          />
+    );
+    return (
+      <div class="pane" key={pane.id}>
+        {strip}
+        <div class="pane-body">
+          {pane.tabs.map((id) => {
+            const tab = tabOf(id);
+            if (!tab) return null;
+            return (
+              <div key={id} class="tab-body" hidden={id !== pane.shown}>
+                <Header
+                  tab={tab}
+                  now={Date.now()}
+                  actions={{
+                    restart,
+                    close: (t) => manager.close(t.id),
+                    toggleDocker: (t) => manager.toggleDocker(t.id),
+                    toggleUnrestricted: (t) => manager.toggleUnrestricted(t.id),
+                    showInformation: (t) => setInformation(t.id),
+                    openSettingsFile: (t, scope) => void openSettingsFile(t, scope),
+                    network: props.onNetwork,
+                    libraries: props.onLibraries,
+                  }}
+                />
+                <div
+                  class="terminal"
+                  ref={(element) => {
+                    if (element && id === pane.shown) terminals.attach(id, element);
+                  }}
+                />
+              </div>
+            );
+          })}
+          {dragging && (
+            // over the terminal, which would take the drag events otherwise
+            <div
+              class={`drop-zone${dropEdge?.pane === pane.id && dropEdge.edge ? ` ${dropEdge.edge}` : ""}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                const edge = edgeAt(e, e.currentTarget);
+                if (dropEdge?.pane !== pane.id || dropEdge.edge !== edge) setDropEdge({ pane: pane.id, edge });
+              }}
+              onDragLeave={() => setDropEdge(undefined)}
+              onDrop={(e) => {
+                e.preventDefault();
+                const edge = edgeAt(e, e.currentTarget);
+                if (edge) panes.moveToEdge(dragging, pane.id, edge);
+                else panes.moveTo(dragging, pane.id, pane.tabs.length);
+                endDrag();
+                relayout();
+              }}
+            />
+          )}
         </div>
-      ))}
+      </div>
+    );
+  }
+
+  const menuTab = menu && tabOf(menu.tabId);
+
+  return (
+    <div class="window">
+      {paneTree(panes.root, true)}
       {shownQuestion && (
         <Dialog>
           <p>{shownQuestion.text}</p>
@@ -216,6 +349,32 @@ export function App(props: AppProps) {
           </div>
         </Dialog>
       )}
+      {menu && menuTab && (
+        <TabMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(undefined)}
+          items={[
+            {
+              label: "Split Right",
+              enabled: panes.canSplit(menu.tabId),
+              run: () => panes.split(menu.tabId, "row"),
+            },
+            {
+              label: "Split Down",
+              enabled: panes.canSplit(menu.tabId),
+              run: () => panes.split(menu.tabId, "column"),
+            },
+            { label: "Unsplit", enabled: panes.canUnsplit(), run: () => panes.unsplit(menu.tabId) },
+            { label: "Close", enabled: true, run: () => manager.close(menu.tabId) },
+          ]}
+          onRun={(run) => {
+            setMenu(undefined);
+            run();
+            relayout();
+          }}
+        />
+      )}
       {informationTab && (
         <Information
           instanceId={informationTab.instanceId}
@@ -227,13 +386,43 @@ export function App(props: AppProps) {
   );
 }
 
-function TabButton(props: { tab: TabView; selected: boolean; onSelect(): void; onClose(): void }) {
+interface TabButtonProps {
+  tab: TabView;
+  /** The tab its pane shows. */
+  selected: boolean;
+  /** The selected tab of the tool window. */
+  focused?: boolean;
+  onSelect(): void;
+  onClose(): void;
+  onMenu?(x: number, y: number): void;
+  onDragStart?(): void;
+  onDragEnd?(): void;
+  onDrop?(): void;
+}
+
+function TabButton(props: TabButtonProps) {
   const { tab } = props;
   return (
     <div
-      class={`tab${props.selected ? " selected" : ""}`}
+      class={`tab${props.selected ? " selected" : ""}${props.focused ? " focused" : ""}`}
       role="tab"
       aria-selected={props.selected}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer?.setData("text/plain", tab.id);
+        props.onDragStart?.();
+      }}
+      onDragEnd={() => props.onDragEnd?.()}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        props.onDrop?.();
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        props.onMenu?.(e.clientX, e.clientY);
+      }}
       title={tooltip(tab.instanceId, tab.projectDirectory ?? tab.info?.projectPath ?? tab.config.projectPath)}
       onMouseDown={(e) => {
         if (e.button === 1) {
@@ -371,6 +560,48 @@ function EmptyState(props: AppProps & { starting: boolean }) {
     }
   };
   return <div class="empty">{emptyState(props.favourites, reason).map(line)}</div>;
+}
+
+interface MenuItem {
+  label: string;
+  enabled: boolean;
+  run(): void;
+}
+
+/** The context menu of a tab, at the mouse pointer; Escape or a click elsewhere closes it. */
+function TabMenu(props: { x: number; y: number; items: MenuItem[]; onClose(): void; onRun(run: () => void): void }) {
+  useEffect(() => {
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== "Escape") return;
+      if (e instanceof KeyboardEvent) e.preventDefault();
+      props.onClose();
+    };
+    document.addEventListener("keydown", close, true);
+    document.addEventListener("mousedown", close);
+    return () => {
+      document.removeEventListener("keydown", close, true);
+      document.removeEventListener("mousedown", close);
+    };
+  }, []);
+  return (
+    <div class="menu tab-menu" role="menu" style={{ left: `${props.x}px`, top: `${props.y}px` }}>
+      {props.items.map((item) => (
+        <button
+          key={item.label}
+          type="button"
+          role="menuitem"
+          disabled={!item.enabled}
+          // before the document's mousedown closes the menu
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            if (item.enabled) props.onRun(item.run);
+          }}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 function Dialog({ children }: { children: ComponentChildren }) {

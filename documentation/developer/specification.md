@@ -72,9 +72,13 @@ Everything in this document applies to a tab in any pane: closing it stops the s
 tab closes disappears. A sandbox that ends while its tab is being dragged closes its tab once the tab is dropped. The
 split is not kept after an IDE restart (sandboxes are not either).
 
-> **OpenIDEA:** **not in the first release** (planned after 1.0). Plugin views cannot use the IDE's tool window
-> split, so the panes are drawn inside the page; the IntelliJ registry key that turns the split off does not exist.
-> Until then the tool window has one pane, and the rules below that name panes apply to it.
+> **OpenIDEA:** plugin views cannot use the IDE's tool window split, so the panes are drawn inside the page; the
+> IntelliJ registry key that turns the split off does not exist. The context menu is the page's own (right-click on a
+> tab: *Split Right*, *Split Down*, *Unsplit*, *Close*); *Unsplit* merges the tab's pane into its neighbour. A tab
+> dragged over a pane shows a bar at the edge it would split (the outer 30 % of the pane; dropping on a pane's outer
+> edge is dropping on the window's edge there), elsewhere in the pane or on its tab strip it joins that pane. The
+> dividers between panes can be dragged (no pane below 10 %); a new split or a closed pane shares the space equally
+> again. The tab of the tool window that is selected is shown in bold among the tabs the panes show.
 
 **Where a new sandbox opens:** in the pane whose `+` was clicked (also when the start goes through the
 New Sandbox dialog, a favourite or the location popup opened from it); otherwise in the pane of the most recently
