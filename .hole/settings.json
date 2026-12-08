@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/lukashornych/hole/main/assets/schema/settings.schema.json",
+  "libraries": {
+    "$OSS_PROJECT_PATH/jetbrains-ide-hole-plugin": "$OSS_PROJECT_PATH/jetbrains-ide-hole-plugin",
+    "$OSS_PROJECT_PATH/openidea": "$OSS_PROJECT_PATH/openidea",
+    "$OSS_PROJECT_PATH/hole": "$OSS_PROJECT_PATH/hole"
+  },
+  "dependencies": ["build-essential", "pkg-config", "ca-certificates", "curl", "xz-utils", "git", "cmake", "clang"],
+  "hooks": {
+    "setup": [{ "script": ".hole/setup.d/*.sh" }]
+  },
+  "network": {
+    "allow": [
+      "index.crates.io", "static.crates.io", "crates.io",
+      "github.com",
+      "registry.npmjs.org"
+    ]
+  }
+}
