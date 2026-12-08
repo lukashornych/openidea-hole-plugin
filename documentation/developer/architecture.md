@@ -196,7 +196,9 @@ page carries it (`exitedSession`, otherwise the session the attempt was started 
 when it resumed one and ended by itself with an error before its hook reported). The folder is world-writable
 (`-m 777`, under the owner-only plugin directory) and `events.jsonl` is left to the hook to create, so a container
 user with another UID can append; the plugin writes only `claude-settings.json` (owner-only, readable by a container
-that maps the owner's UID, as Hole does on Linux, and through the VM's file sharing on macOS).
+that maps the owner's UID, as Hole does on Linux, and through the VM's file sharing on macOS). The agent's files are read
+through the host one by one; 10 s before the end of the call's budget the rest counts as missing (`HostFiles`), so a
+project with many large transcripts lists fewer sessions instead of crashing the instance.
 
 ## The page (`web-src/src`)
 

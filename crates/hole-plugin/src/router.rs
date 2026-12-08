@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::hash::BuildHasher;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hole_core::HOLE_PROGRAM;
 use hole_core::cli::CliRunner;
@@ -58,6 +58,7 @@ pub fn handle_message<R: CliRunner>(runner: impl Fn(Duration) -> R, text: &str) 
 }
 
 fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage) -> String {
+    let started = Instant::now();
     let id = message.id;
     match message.request {
         Request::Probe => {
@@ -130,7 +131,15 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
                 |context| {
                     let request = tracking.as_ref()?;
                     let kind = AgentKind::of(&config.agent)?;
-                    match track(&runner, context, kind, request, &config, home.as_deref()) {
+                    match track(
+                        &runner,
+                        started,
+                        context,
+                        kind,
+                        request,
+                        &config,
+                        home.as_deref(),
+                    ) {
                         Ok((hook, reply)) => {
                             tracked = Some(reply);
                             Some(hook)
@@ -257,7 +266,7 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
         }
         Request::SessionOffer { config, mode, open } => {
             let _task = host::begin_task("Listing agent sessions", false);
-            let offer = session_offer(&runner(TASK_BUDGET), &config, mode, &open);
+            let offer = session_offer(&runner(TASK_BUDGET), started, &config, mode, &open);
             reply(&id, &offer)
         }
         Request::SetConsent { agent, track } => {
@@ -658,8 +667,10 @@ fn show_status(text: &str) {
 /// The root of the invoking window's project, when the plugin may read it.
 /// The session hook of a tracked start; `Err(Some(reason))` when the user wants it tracked but it cannot
 /// be, `Err(None)` when the user does not want it tracked.
+#[allow(clippy::too_many_arguments)]
 fn track(
     runner: &impl CliRunner,
+    started: Instant,
     context: &SessionContext<'_>,
     kind: AgentKind,
     request: &TrackingRequest,
@@ -671,9 +682,7 @@ fn track(
         return Err(None);
     }
     let home = home.ok_or("the plugin cannot tell your home directory".to_owned())?;
-    let files = HostFiles {
-        project_root: project_root(),
-    };
+    let files = HostFiles::new(project_root(), started, TASK_BUDGET);
     let agent_home = agent::tracked_home(
         context.settings,
         kind,
@@ -711,6 +720,7 @@ fn track(
 /// Whether a start asks the consent question or offers the agent's sessions (see [`SessionOfferReply`]).
 fn session_offer(
     runner: &impl CliRunner,
+    started: Instant,
     config: &hole_core::model::SandboxConfig,
     mode: StartMode,
     open: &[sessions::OpenTab],
@@ -745,9 +755,7 @@ fn session_offer(
     let Ok(settings) = hole.resolve_settings(&config.agent_spec(), &directory) else {
         return off(None);
     };
-    let files = HostFiles {
-        project_root: Some(root),
-    };
+    let files = HostFiles::new(Some(root), started, TASK_BUDGET);
     let agent_home = match agent::tracked_home(
         &settings,
         kind,

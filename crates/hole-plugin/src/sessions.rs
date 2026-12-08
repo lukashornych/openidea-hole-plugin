@@ -3,7 +3,7 @@
 //! and the per-start hook folder `session/<instance ID>` in the plugin directory.
 
 use std::collections::{BTreeSet, HashMap};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use hole_core::agent::{self, AgentFiles, AgentKind, CLAUDE_SETTINGS_FILE, EVENTS_FILE};
 use hole_core::hole::version::HoleCapability;
@@ -14,17 +14,42 @@ use serde::Serialize;
 use crate::{folders, hostfs, store};
 
 /// The agents' files as the plugin may read them: inside the IDE project through the project, elsewhere
-/// through the `fs` grants.
+/// through the `fs` grants. Past the deadline every file counts as missing: a call that outlives its budget
+/// crashes the instance and ends every sandbox, so a long listing is cut instead.
 pub struct HostFiles {
-    pub project_root: Option<String>,
+    project_root: Option<String>,
+    deadline: Instant,
+}
+
+/// Left of a call's budget when the agent's files stop being read: one large transcript and the reply.
+pub const FILES_MARGIN: Duration = Duration::from_secs(10);
+
+impl HostFiles {
+    /// Files read within a call that started at `started` with `budget`.
+    pub fn new(project_root: Option<String>, started: Instant, budget: Duration) -> Self {
+        Self {
+            project_root,
+            deadline: started + budget.saturating_sub(FILES_MARGIN),
+        }
+    }
+
+    fn in_time(&self) -> bool {
+        Instant::now() < self.deadline
+    }
 }
 
 impl AgentFiles for HostFiles {
     fn read(&self, path: &str) -> Option<String> {
+        if !self.in_time() {
+            return None;
+        }
         hostfs::read_text(path, self.project_root.as_deref())
     }
 
     fn list(&self, directory: &str) -> Option<Vec<(String, bool)>> {
+        if !self.in_time() {
+            return None;
+        }
         let entries = fs::read_dir(directory).ok()?;
         Some(
             entries
@@ -35,10 +60,16 @@ impl AgentFiles for HostFiles {
     }
 
     fn modified(&self, path: &str) -> Option<u64> {
+        if !self.in_time() {
+            return None;
+        }
         fs::stat(path).ok()?.modified
     }
 
     fn kind(&self, path: &str) -> Option<bool> {
+        if !self.in_time() {
+            return None;
+        }
         hostfs::stat(path, self.project_root.as_deref()).is_directory_known()
     }
 }
@@ -232,6 +263,21 @@ mod tests {
         assert_eq!(consent(AgentKind::Codex), Consent::Track);
         host.set_setting("trackClaudeSessions", "\"ask\"");
         assert_eq!(consent(AgentKind::Claude), Consent::Track);
+    }
+
+    #[test]
+    fn files_count_as_missing_once_the_call_runs_out_of_time() {
+        let host = MockHost::install().with_capabilities(&["fs.read:/home/user/.claude"]);
+        host.add_external_file("/home/user/.claude/a.jsonl", "x");
+        let budget = Duration::from_secs(60);
+        let fresh = HostFiles::new(None, Instant::now(), budget);
+        assert_eq!(
+            fresh.read("/home/user/.claude/a.jsonl").as_deref(),
+            Some("x")
+        );
+        let late = HostFiles::new(None, Instant::now() - Duration::from_secs(55), budget);
+        assert_eq!(late.read("/home/user/.claude/a.jsonl"), None);
+        assert_eq!(late.list("/home/user/.claude"), None);
     }
 
     #[test]
