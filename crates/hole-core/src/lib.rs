@@ -5,6 +5,7 @@
 //! no processes of its own: everything here takes what it needs as parameters (document contents, the
 //! home directory, a [`cli::CliRunner`]) and never touches the machine itself.
 
+pub mod agent;
 pub mod cli;
 pub mod git;
 pub mod hole;

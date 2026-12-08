@@ -24,6 +24,15 @@ impl PathState {
             Self::Unknown => None,
         }
     }
+
+    /// `Some(true)` for a directory, `Some(false)` for a file, `None` when missing or unknown.
+    pub fn is_directory_known(self) -> Option<bool> {
+        match self {
+            Self::Directory => Some(true),
+            Self::File => Some(false),
+            Self::Missing | Self::Unknown => None,
+        }
+    }
 }
 
 fn state_of(result: Result<openidea_plugin::FileStat, Error>) -> PathState {

@@ -15,7 +15,18 @@
  * A session the page ends sends nothing more; a session the host ends without telling (a status change of
  * the plugin, a page reload) is noticed by its instance disappearing from `hole list`.
  */
-import type { Checkout, InstanceInfo, Level, PrepareStartReply, SandboxConfig, StartMode } from "../protocol";
+import type {
+  AgentKind,
+  Checkout,
+  InstanceInfo,
+  Level,
+  OpenTab,
+  PrepareStartReply,
+  SandboxConfig,
+  StartMode,
+  TrackingReply,
+  TrackingRequest,
+} from "../protocol";
 import type { PtyHandlers, SpawnRequest } from "../terminal/ptyClient";
 import type { MetadataPoller } from "./poller";
 import { projectFolder } from "./presentation";
@@ -36,12 +47,25 @@ export type TabState = "starting" | "running" | "stopping" | "exited";
 /** What the manager needs of the code. */
 export interface StartServices {
   /** Prepares a start; null when nothing may start (the code has told the user why). */
-  prepare(config: SandboxConfig, mode: StartMode, restart: boolean): Promise<PrepareStartReply | null>;
+  prepare(
+    config: SandboxConfig,
+    mode: StartMode,
+    restart: boolean,
+    tracking?: TrackingRequest,
+  ): Promise<PrepareStartReply | null>;
+  /**
+   * Asks what a new start needs (consent, the session popup): the tracking of the start, undefined for an
+   * untracked one, null when the user chose to start nothing.
+   */
+  chooseSession?(config: SandboxConfig, mode: StartMode, open: OpenTab[]): Promise<TrackingRequest | null | undefined>;
   notify(level: Level, title: string, body: string): void;
   /** The git checkout of a project directory, for the header; `none` when unknown. */
   checkout?(directory: string): Promise<Checkout>;
-  /** The program of an instance has ended: its folders (paste, session) go. */
-  cleanup?(instanceId: string): void;
+  /**
+   * The program of an instance has ended: its folders (paste, session) go. With `agent` the session its hook
+   * reported last is read first.
+   */
+  cleanup?(instanceId: string, agent?: AgentKind): Promise<string | undefined> | void;
 }
 
 /** The PTY bridge (`PtyClient`). */
@@ -86,6 +110,8 @@ export interface TabView {
   pasteFolder?: string;
   /** Why image paste is off for the running program although the config has it. */
   pasteOff?: string;
+  /** The session tracking of the program; undefined when it is not tracked. */
+  tracking?: TrackingReply;
 }
 
 interface Tab extends TabView {
@@ -105,6 +131,17 @@ interface Tab extends TabView {
   pending: boolean;
   unsubscribe?: () => void;
   goneTimer?: ReturnType<typeof setTimeout>;
+  /** What a restart continues: the session the ended attempt ran (read when its folders went). */
+  exited?: Promise<ExitedSession>;
+  /** The ended attempt ended by itself with an error (not by the page). */
+  failedByItself: boolean;
+}
+
+/** The session an ended attempt was running. */
+interface ExitedSession {
+  session?: string;
+  /** It resumed a session and failed before its hook reported anything. */
+  resumeFailed: boolean;
 }
 
 /** Whether Hole refused the instance ID (in use, or leftovers of an abandoned sandbox); such a start is retried once. */
@@ -152,6 +189,7 @@ export class SessionManager {
       checkout: tab.checkout,
       pasteFolder: tab.pasteFolder,
       pasteOff: tab.pasteOff,
+      tracking: tab.tracking,
     }));
   }
 
@@ -171,7 +209,9 @@ export class SessionManager {
     this.changed();
     let prepared: PrepareStartReply | null;
     try {
-      prepared = await this.services.prepare(config, mode, false);
+      const tracking = await this.services.chooseSession?.(config, mode, this.openTabs());
+      if (tracking === null) return;
+      prepared = await this.services.prepare(config, mode, false, tracking);
     } finally {
       this.pendingStarts--;
       this.changed();
@@ -193,6 +233,7 @@ export class SessionManager {
       pending: false,
       staged: Staged.NONE,
       checkout: "none",
+      failedByItself: false,
     };
     this.tabs.push(tab);
     this.select(tab.id);
@@ -287,7 +328,7 @@ export class SessionManager {
     const generation = ++tab.generation;
     let prepared: PrepareStartReply | null = null;
     try {
-      prepared = await this.services.prepare(config, tab.mode, true);
+      prepared = await this.services.prepare(config, tab.mode, true, await this.continued(tab));
     } catch (e) {
       console.error(e);
     }
@@ -340,6 +381,9 @@ export class SessionManager {
     tab.info = undefined;
     tab.pasteFolder = prepared.pasteFolder ?? undefined;
     tab.pasteOff = tab.config.imagePaste ? (prepared.pasteOff ?? undefined) : undefined;
+    tab.tracking = prepared.tracking ?? undefined;
+    tab.exited = undefined;
+    tab.failedByItself = false;
     tab.seen = false;
     tab.earlyOutput = "";
     const size = this.terminals.size(tab.id);
@@ -365,6 +409,7 @@ export class SessionManager {
       return;
     }
     if (fresh) this.terminals.reset(tab.id);
+    if (prepared.trackingOff) this.terminals.write(tab.id, `\u001b[2mSession tracking is off: ${prepared.trackingOff}.\u001b[0m\r\n`);
     tab.exitCode = undefined;
     // a staged change the new program started with is applied
     tab.staged = Staged.without(tab.staged, tab.config);
@@ -382,6 +427,7 @@ export class SessionManager {
 
   private async programExited(tab: Tab, sessionId: string, code: number | null): Promise<void> {
     if (tab.sessionId !== sessionId) return;
+    tab.failedByItself = code !== 0;
     this.endAttempt(tab);
     if (tab.restartingSince !== undefined) {
       // the restart goes on: it starts a new program anyway
@@ -399,8 +445,15 @@ export class SessionManager {
       tab.pending = true;
       const generation = ++tab.generation;
       let prepared: PrepareStartReply | null = null;
+      // the retry keeps the session the attempt started in
+      const resume = tab.tracking?.resumeId;
+      const tracking: TrackingRequest | undefined = tab.tracking
+        ? resume
+          ? { policy: "resume", sessionId: resume }
+          : { policy: "new" }
+        : undefined;
       try {
-        prepared = await this.services.prepare(tab.config, tab.mode, false);
+        prepared = await this.services.prepare(tab.config, tab.mode, false, tracking);
       } catch (e) {
         console.error(e);
       }
@@ -418,6 +471,7 @@ export class SessionManager {
   private programFailed(tab: Tab, sessionId: string, message: string): void {
     if (tab.sessionId !== sessionId) return;
     const started = tab.earlyOutput.length > 0;
+    tab.failedByItself = true;
     this.endAttempt(tab);
     if (tab.restartingSince !== undefined) {
       tab.exitDuringRestart = null;
@@ -476,9 +530,48 @@ export class SessionManager {
     tab.exitCode = code;
   }
 
+  /**
+   * The tracking of a restart: it continues the session the ended (or the running) attempt was running. A
+   * restart never asks; the code tracks it when the user wants the agent tracked.
+   */
+  private async continued(tab: Tab): Promise<TrackingRequest | undefined> {
+    if (tab.mode === "debug") return undefined;
+    if (tab.sessionId !== undefined) {
+      // a running attempt: its folder is still there, the code reads its last event itself
+      return {
+        policy: "continue",
+        exitedSession: tab.tracking?.resumeId ?? null,
+        exitedResumeFailed: false,
+        runningInstance: tab.tracking?.hooked ? tab.instanceId : null,
+      };
+    }
+    const exited = (await tab.exited) ?? { resumeFailed: false };
+    return { policy: "continue", exitedSession: exited.session ?? null, exitedResumeFailed: exited.resumeFailed };
+  }
+
+  /** The running tracked tabs, for *(open in another tab)*. */
+  private openTabs(): OpenTab[] {
+    return this.tabs
+      .filter((tab) => tab.sessionId !== undefined && tab.tracking)
+      .map((tab) => ({ instanceId: tab.instanceId, resumeId: tab.tracking?.resumeId ?? null }));
+  }
+
   /** Forgets the tab's program: no more output, exit or metadata of it reaches the tab. */
   private endAttempt(tab: Tab): void {
-    if (tab.sessionId !== undefined) this.services.cleanup?.(tab.instanceId);
+    if (tab.sessionId !== undefined) {
+      const tracking = tab.tracking;
+      const cleaned = this.services.cleanup?.(tab.instanceId, tracking?.hooked ? tracking.agent : undefined);
+      if (tracking) {
+        const failedByItself = tab.failedByItself;
+        tab.exited = Promise.resolve(cleaned ?? undefined)
+          .catch(() => undefined)
+          .then((last) => ({
+            // without an event the session it was started to resume counts (Codex reports a resume only with the first prompt)
+            session: last ?? tracking.resumeId ?? undefined,
+            resumeFailed: failedByItself && !last && !!tracking.resumeId,
+          }));
+      }
+    }
     tab.pasteFolder = undefined;
     tab.sessionId = undefined;
     tab.unsubscribe?.();

@@ -11,6 +11,7 @@ import type { PluginClient } from "./host/client";
 import { tabTitle } from "./session/presentation";
 import { pasteName, pngBase64, typedPath } from "./terminal/imagePaste";
 import { XtermTerminals } from "./terminal/xtermTerminals";
+import { PageTrackingUi, SessionPrompts } from "./ui/SessionPrompts";
 import "./main.css";
 
 const ide = window.openidea;
@@ -68,8 +69,18 @@ async function pasteImage(tabId: string, image: File): Promise<void> {
     pluginClient.notify("warning", "Image not pasted", `The image could not be read: ${String(e)}`);
   }
 }
-const runtime = createRuntime(bridge, terminals);
+const trackingUi = new PageTrackingUi();
+const runtime = createRuntime(bridge, terminals, trackingUi);
 const { client } = runtime;
+const prompts = document.createElement("div");
+document.body.append(prompts);
+render(
+  <SessionPrompts
+    ui={trackingUi}
+    olderHole={{ dismiss: () => client.dismissOlderHole(), recheck: () => client.recheckHole() }}
+  />,
+  prompts,
+);
 pluginClient = client;
 /** This tool window's token: dialogs it opens start their sandboxes here (see `startSandbox`). */
 const origin = runtime.channel.token;

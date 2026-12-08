@@ -50,7 +50,25 @@ pub enum Request {
         /// A restart of an existing tab (only the texts differ).
         #[serde(default)]
         restart: bool,
+        /// Track the agent's session, and which session to start in; absent for an untracked start.
+        #[serde(default)]
+        tracking: Option<TrackingRequest>,
     },
+    /// Whether a start asks the consent question or offers the agent's sessions. Reply:
+    /// [`SessionOfferReply`].
+    SessionOffer {
+        config: SandboxConfig,
+        mode: StartMode,
+        /// The running tracked tabs of the project, for *(open in another tab)*.
+        #[serde(default)]
+        open: Vec<crate::sessions::OpenTab>,
+    },
+    /// Stores the answer to the consent question. Reply: no payload.
+    SetConsent { agent: String, track: bool },
+    /// *Don't show again* on the notice for an older Hole. Reply: no payload.
+    DismissOlderHole,
+    /// *I have updated* on the notice for an older Hole: probes again. Reply: [`RecheckReply`].
+    RecheckHole,
     /// The git checkout a sandbox's project directory lies in. Reply: [`CheckoutReply`].
     Checkout { directory: String },
     /// Where a Hole settings file is (`hole settings get`). Reply: [`SettingsFileReply`]; a failure has been
@@ -89,9 +107,14 @@ pub enum Request {
         name: String,
         data: String,
     },
-    /// The program of an instance has ended: its folders go. Reply: no payload.
+    /// The program of an instance has ended: its folders go, after the session its hook reported last was
+    /// read (with `agent`). Reply: [`CleanupReply`].
     #[serde(rename_all = "camelCase")]
-    CleanupFolders { instance_id: String },
+    CleanupFolders {
+        instance_id: String,
+        #[serde(default)]
+        agent: Option<String>,
+    },
     /// Removes folders of instances that are gone (the tool window's page loaded). Reply: no payload.
     SweepFolders,
     /// What absolute paths are, as far as the plugin may tell: `file`, `directory` or `null`. Reply:
@@ -285,6 +308,109 @@ pub struct PrepareStartReply {
     pub prepared: PreparedStart,
     /// Why the sandbox starts without image paste although it is on (told once, at the first paste).
     pub paste_off: Option<String>,
+    /// The session tracking of the start, `None` when it is not tracked.
+    pub tracking: Option<TrackingReply>,
+    /// Why a start the user wants tracked is not (shown in the tab).
+    pub tracking_off: Option<String>,
+}
+
+/// Which session a tracked start begins in.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "policy", rename_all = "camelCase")]
+pub enum TrackingRequest {
+    New,
+    #[serde(rename_all = "camelCase")]
+    Resume {
+        session_id: String,
+    },
+    /// A restart: the session the exited attempt was running, when it can be resumed.
+    #[serde(rename_all = "camelCase")]
+    Continue {
+        #[serde(default)]
+        exited_session: Option<String>,
+        #[serde(default)]
+        exited_resume_failed: bool,
+        /// The attempt still runs: the session its hook reported last wins over `exited_session`.
+        #[serde(default)]
+        running_instance: Option<String>,
+    },
+}
+
+impl TrackingRequest {
+    /// The policy of a start of `kind_agent`; a running attempt's last hook event is read here.
+    pub fn policy(&self, kind_agent: &str) -> hole_core::agent::ResumePolicy {
+        use hole_core::agent::ResumePolicy;
+        match self {
+            Self::New => ResumePolicy::New,
+            Self::Resume { session_id } => ResumePolicy::Resume(session_id.clone()),
+            Self::Continue {
+                exited_session,
+                exited_resume_failed,
+                running_instance,
+            } => {
+                let running = running_instance.as_deref().and_then(|instance| {
+                    hole_core::agent::AgentKind::of(kind_agent)
+                        .and_then(|kind| crate::sessions::current_session(instance, kind))
+                });
+                ResumePolicy::Continue {
+                    exited_session: running.or_else(|| exited_session.clone()),
+                    exited_resume_failed: *exited_resume_failed,
+                }
+            }
+        }
+    }
+}
+
+/// The tracking of a prepared start.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackingReply {
+    pub agent: hole_core::agent::AgentKind,
+    /// The session the start resumes, `None` for a new one.
+    pub resume_id: Option<String>,
+    /// The hook folder was made: the start reports its sessions.
+    pub hooked: bool,
+}
+
+/// The reply to [`Request::SessionOffer`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum SessionOfferReply {
+    /// Nothing to ask: the start is not tracked. `reason` is told when the user wants tracking;
+    /// `older_hole` asks the page to show the notice for an older Hole.
+    #[serde(rename_all = "camelCase")]
+    Off {
+        reason: Option<String>,
+        older_hole: bool,
+    },
+    /// Ask the consent question first.
+    Consent {
+        agent: hole_core::agent::AgentKind,
+        question: String,
+        reason: String,
+    },
+    /// The agent's sessions of the project, newest first.
+    #[serde(rename_all = "camelCase")]
+    Offer {
+        agent: hole_core::agent::AgentKind,
+        sessions: Vec<hole_core::agent::SessionSummary>,
+        open_elsewhere: Vec<String>,
+    },
+}
+
+/// The reply to [`Request::CleanupFolders`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupReply {
+    pub last_session: Option<String>,
+}
+
+/// The reply to [`Request::RecheckHole`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecheckReply {
+    pub supported: bool,
+    pub text: String,
 }
 
 /// The reply to [`Request::PathStates`], in the order of the request.
@@ -454,6 +580,7 @@ fn envelope(id: &str, ok: bool) -> Map<String, Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hole_core::agent::AgentKind;
     use hole_core::hole::version::{CapabilityStatus, HoleVersion};
     use hole_core::model::{InstanceFlags, InstanceStatus};
     use std::path::Path;
@@ -507,6 +634,7 @@ mod tests {
                     config,
                     mode,
                     restart,
+                    tracking,
                 },
         }) = parse_incoming(&fixture("prepare-start-request.json"))
         else {
@@ -517,6 +645,13 @@ mod tests {
         assert_eq!(config.agent_spec(), "claude:research");
         assert_eq!(config.libraries[0].to_argument(), "~/lib:rw");
         assert_eq!(config.agent_args, "--model opus");
+        assert_eq!(
+            tracking.unwrap().policy("claude"),
+            hole_core::agent::ResumePolicy::Continue {
+                exited_session: Some(SESSION.into()),
+                exited_resume_failed: false
+            }
+        );
         assert_eq!(
             parse_incoming(&fixture("notify-request.json")),
             Incoming::Request(RequestMessage {
@@ -536,11 +671,17 @@ mod tests {
             "~/lib:rw",
             "--library",
             "/home/user/plugin data/paste/r8tq2c:/tmp/hole-idea-paste",
+            "--library",
+            "/home/user/plugin data/session/r8tq2c:/tmp/hole-idea-session:rw",
             "--instance-id",
             "r8tq2c",
             "--",
             "--model",
             "opus",
+            "--settings",
+            "/tmp/hole-idea-session/claude-settings.json",
+            "--resume",
+            SESSION,
         ]
         .iter()
         .map(|s| (*s).to_owned())
@@ -558,9 +699,56 @@ mod tests {
                         paste_folder: Some("/home/user/plugin data/paste/r8tq2c".into()),
                     },
                     paste_off: None,
+                    tracking: Some(TrackingReply {
+                        agent: AgentKind::Claude,
+                        resume_id: Some(SESSION.into()),
+                        hooked: true,
+                    }),
+                    tracking_off: None,
                 }
             )),
             json(&fixture("prepare-start-reply.json"))
+        );
+    }
+
+    const SESSION: &str = "6f1c2d3e-4a5b-4c6d-8e7f-001122334455";
+
+    #[test]
+    fn session_fixtures() {
+        let Incoming::Request(RequestMessage {
+            request: Request::SessionOffer { config, mode, open },
+            ..
+        }) = parse_incoming(&fixture("session-offer-request.json"))
+        else {
+            panic!("expected sessionOffer");
+        };
+        assert_eq!((config.agent.as_str(), mode), ("claude", StartMode::Agent));
+        assert_eq!(open[0].instance_id, "k3m9xz");
+        assert_eq!(
+            json(&reply(
+                "7",
+                &SessionOfferReply::Offer {
+                    agent: AgentKind::Claude,
+                    sessions: vec![hole_core::agent::SessionSummary {
+                        id: SESSION.into(),
+                        title: Some("Fix the cart total".into()),
+                        first_prompt: "The cart total ignores discounts".into(),
+                        git_branch: Some("main".into()),
+                        last_activity: 1_765_190_000,
+                    }],
+                    open_elsewhere: vec![],
+                }
+            )),
+            json(&fixture("session-offer-reply.json"))
+        );
+        assert_eq!(
+            json(&reply(
+                "8",
+                &CleanupReply {
+                    last_session: Some(SESSION.into())
+                }
+            )),
+            json(&fixture("cleanup-reply.json"))
         );
     }
 

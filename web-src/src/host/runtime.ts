@@ -1,6 +1,8 @@
 /** Wires the tool window page: the channel to the IDE, the PTY client, the poller and the session manager. */
 import type { CheckoutReply, HoleCapability, InstanceInfo, ListReply, PrepareStartReply, ProbeReply } from "../protocol";
 import { SessionManager, type StartServices, type Terminals } from "../session/manager";
+import { projectFolder } from "../session/presentation";
+import { SessionChooser, type TrackingUi } from "../session/tracking";
 import { MetadataPoller } from "../session/poller";
 import { PtyClient } from "../terminal/ptyClient";
 import { Channel, type IdeBridge } from "./channel";
@@ -14,9 +16,29 @@ export interface Runtime {
   probe(): Promise<HoleCapability | undefined>;
 }
 
-export function createRuntime(bridge: IdeBridge, terminals: Terminals): Runtime {
+export function createRuntime(bridge: IdeBridge, terminals: Terminals, trackingUi?: TrackingUi): Runtime {
   const channel = new Channel(bridge);
   const client = new PluginClient(channel);
+  const chooser = trackingUi
+    ? new SessionChooser(
+        {
+          sessionOffer: (config, mode, open) => client.sessionOffer(config, mode, open),
+          setConsent: (agent, track) => client.setConsent(agent, track),
+        },
+        trackingUi,
+      )
+    : undefined;
+  let rootFolder: string | undefined;
+  /** The folder a start's popup names: the typed path's, the IDE project's for `.`. */
+  const folderOf = async (projectPath: string) => {
+    const typed = projectPath.trim();
+    if (typed && typed !== ".") return projectFolder(typed);
+    rootFolder ??= await client
+      .projectRoot()
+      .then((root) => (root ? projectFolder(root) : undefined))
+      .catch(() => undefined);
+    return rootFolder ?? "the project";
+  };
   const pty = new PtyClient(channel);
   const poller = new MetadataPoller(async () => {
     const reply = await channel.request<ListReply>({ type: "list" });
@@ -24,9 +46,9 @@ export function createRuntime(bridge: IdeBridge, terminals: Terminals): Runtime 
     return reply.instances as InstanceInfo[];
   });
   const services: StartServices = {
-    async prepare(config, mode, restart) {
+    async prepare(config, mode, restart, tracking) {
       try {
-        const reply = await channel.request<PrepareStartReply>({ type: "prepareStart", config, mode, restart });
+        const reply = await channel.request<PrepareStartReply>({ type: "prepareStart", config, mode, restart, tracking });
         // a refusal has been shown to the user by the code
         return reply.ok ? reply : null;
       } catch (e) {
@@ -35,7 +57,10 @@ export function createRuntime(bridge: IdeBridge, terminals: Terminals): Runtime 
       }
     },
     notify: (level, title, body) => client.notify(level, title, body),
-    cleanup: (instanceId) => client.cleanupFolders(instanceId),
+    cleanup: (instanceId, agent) => client.cleanupFolders(instanceId, agent),
+    chooseSession: chooser
+      ? async (config, mode, open) => chooser.choose(config, mode, open, await folderOf(config.projectPath))
+      : undefined,
     async checkout(directory) {
       const reply = await channel.request<CheckoutReply>({ type: "checkout", directory });
       return reply.ok ? reply.checkout : "none";

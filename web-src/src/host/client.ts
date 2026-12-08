@@ -2,7 +2,10 @@
 import { type Favourites, cleanFolders, fromStored, toStored } from "../favourites/model";
 import type { FormChecks } from "../favourites/form";
 import type {
+  AgentKind,
   DialogId,
+  OpenTab,
+  SessionOfferReply,
   LibraryFiles,
   ModifyReply,
   NetworkFiles,
@@ -161,8 +164,38 @@ export class PluginClient {
     }
   }
 
-  cleanupFolders(instanceId: string): void {
-    this.channel.request({ type: "cleanupFolders", instanceId }).catch(() => {});
+  /** Removes the folders of an ended program; the session its hook reported last, when asked with `agent`. */
+  async cleanupFolders(instanceId: string, agent?: AgentKind): Promise<string | undefined> {
+    try {
+      const reply = await this.channel.request<{ lastSession: string | null }>({ type: "cleanupFolders", instanceId, agent });
+      return reply.ok ? (reply.lastSession ?? undefined) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async sessionOffer(config: SandboxConfig, mode: StartMode, open: OpenTab[]): Promise<SessionOfferReply> {
+    const reply = await this.channel.request<SessionOfferReply>({ type: "sessionOffer", config, mode, open });
+    if (!reply.ok) throw new Error(reply.error);
+    return reply;
+  }
+
+  setConsent(agent: AgentKind, track: boolean): void {
+    this.channel.request({ type: "setConsent", agent, track }).catch(() => {});
+  }
+
+  dismissOlderHole(): void {
+    this.channel.request({ type: "dismissOlderHole" }).catch(() => {});
+  }
+
+  /** *I have updated*: what a new probe found. */
+  async recheckHole(): Promise<string> {
+    try {
+      const reply = await this.channel.request<{ supported: boolean; text: string }>({ type: "recheckHole" });
+      return reply.ok ? reply.text : reply.error;
+    } catch (e) {
+      return `Hole could not be checked: ${String(e)}`;
+    }
   }
 
   sweepFolders(): void {

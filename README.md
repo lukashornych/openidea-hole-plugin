@@ -47,9 +47,9 @@ OpenIDEA asks you to grant each capability at installation. Optional ones can be
 | Write the project (`project.write`) | no | Saves network entries and libraries to the project's Hole settings file. |
 | Create folders (`process:mkdir`) | no | Creates the plugin's own per-sandbox folders for pasted images and session tracking inside its private directory (the file API cannot create folders). Without it image paste and session tracking are off. |
 | Delete folders (`process:rm`) | no | Deletes those folders when a sandbox ends. Without it they stay in the plugin's directory. |
+| Read `~/.claude` (`fs.read:~/.claude`) | no | Lists your Claude Code sessions of the project, so a sandbox can start in one and a Restart can continue it (only with session tracking on). Without it Claude Code sessions are not tracked. |
+| Read `~/.codex` (`fs.read:~/.codex`) | no | Lists your Codex sessions of the project, so a sandbox can start in one and a Restart can continue it (only with session tracking on). Without it Codex sessions are not tracked. |
 | Run `git` (`process:git`) | no | Lists the git worktrees of the project for the tool window's project label and for choosing where a favourite starts. Without it the project folder name is shown and no worktrees are offered. |
-
-More capabilities are listed here, with the reason, when the feature that needs them is added.
 
 ## Known limitations
 

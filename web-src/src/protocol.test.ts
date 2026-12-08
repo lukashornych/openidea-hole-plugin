@@ -9,11 +9,14 @@ import {
   type ListReply,
   type PrepareStartReply,
   type ProbeReply,
+  type SessionOfferReply,
   agentSpec,
   defaultConfig,
   parseReply,
   request,
 } from "./protocol";
+
+const SESSION = "6f1c2d3e-4a5b-4c6d-8e7f-001122334455";
 
 /** The fixtures shared with `crates/hole-plugin/src/protocol.rs`. */
 function fixture(name: string): unknown {
@@ -34,7 +37,8 @@ describe("protocol", () => {
       agentArgs: "--model opus",
     };
     expect(agentSpec(config)).toBe("claude:research");
-    expect(request("3", { type: "prepareStart", config, mode: "agent", restart: false })).toEqual(
+    const tracking = { policy: "continue", exitedSession: SESSION, exitedResumeFailed: false } as const;
+    expect(request("3", { type: "prepareStart", config, mode: "agent", restart: false, tracking })).toEqual(
       fixture("prepare-start-request.json"),
     );
     expect(
@@ -52,8 +56,24 @@ describe("protocol", () => {
     expect(reply.program).toBe("hole");
     expect(reply.env).toEqual({ TERM: "xterm-256color" });
     expect(reply.instanceId).toBe("r8tq2c");
-    expect(reply.args.at(-1)).toBe("opus");
+    expect(reply.args.at(-1)).toBe(SESSION);
     expect(reply.projectDirectory).toBe("/home/user/demo");
+    expect(reply.tracking).toEqual({ agent: "claude", resumeId: SESSION, hooked: true });
+  });
+
+  it("builds and reads the session requests", () => {
+    const config = {
+      ...defaultConfig(),
+      profile: "research",
+      libraries: [{ path: "~/lib", readWrite: true }],
+      agentArgs: "--model opus",
+    };
+    expect(request("7", { type: "sessionOffer", config, mode: "agent", open: [{ instanceId: "k3m9xz", resumeId: null }] })).toEqual(
+      fixture("session-offer-request.json"),
+    );
+    const offer = parseReply(fixture("session-offer-reply.json")) as unknown as SessionOfferReply;
+    expect(offer.state === "offer" && offer.sessions[0].id).toBe(SESSION);
+    expect((parseReply(fixture("cleanup-reply.json")) as unknown as { lastSession: string }).lastSession).toBe(SESSION);
   });
 
   it("builds and reads the header's requests", () => {

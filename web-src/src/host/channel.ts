@@ -42,6 +42,11 @@ export const REQUEST_TIMEOUT_MS = {
   copyTooLarge: 10_000,
   pasteImage: 30_000,
   cleanupFolders: 15_000,
+  // `hole version`, `settings resolve` and the agent's files inside a 60 s task
+  sessionOffer: 70_000,
+  setConsent: 10_000,
+  dismissOlderHole: 10_000,
+  recheckHole: 15_000,
   sweepFolders: 15_000,
   pathStates: 10_000,
   copy: 10_000,

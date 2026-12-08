@@ -318,3 +318,74 @@ button.pill {
   border: 1px solid var(--openidea-border);
   width: 8ch;
 }
+
+.dialog.wide {
+  width: min(640px, 90vw);
+  max-width: none;
+}
+
+.session-popup .filter {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 6px;
+  background: var(--openidea-bg-input);
+  color: var(--openidea-fg);
+  border: 1px solid var(--openidea-border);
+}
+
+.popup-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.popup-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  cursor: default;
+}
+
+.popup-list li.active {
+  background: var(--openidea-bg-hover);
+}
+
+.popup-list li.separator {
+  color: var(--openidea-fg-muted);
+  border-top: 1px solid var(--openidea-border);
+  border-radius: 0;
+  margin-top: 3px;
+  font-size: 0.9em;
+}
+
+.popup-list .row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.popup-list .row-details {
+  flex: none;
+  color: var(--openidea-fg-muted);
+}
+
+.banner {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 8px;
+  background: var(--openidea-bg-elevated);
+  border-top: 1px solid var(--openidea-border);
+}
+
+.banner > span {
+  flex: 1;
+}

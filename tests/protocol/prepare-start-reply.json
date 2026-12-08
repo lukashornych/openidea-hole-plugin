@@ -16,13 +16,25 @@
     "~/lib:rw",
     "--library",
     "/home/user/plugin data/paste/r8tq2c:/tmp/hole-idea-paste",
+    "--library",
+    "/home/user/plugin data/session/r8tq2c:/tmp/hole-idea-session:rw",
     "--instance-id",
     "r8tq2c",
     "--",
     "--model",
-    "opus"
+    "opus",
+    "--settings",
+    "/tmp/hole-idea-session/claude-settings.json",
+    "--resume",
+    "6f1c2d3e-4a5b-4c6d-8e7f-001122334455"
   ],
   "projectDirectory": "/home/user/demo",
   "pasteFolder": "/home/user/plugin data/paste/r8tq2c",
-  "pasteOff": null
+  "pasteOff": null,
+  "tracking": {
+    "agent": "claude",
+    "resumeId": "6f1c2d3e-4a5b-4c6d-8e7f-001122334455",
+    "hooked": true
+  },
+  "trackingOff": null
 }

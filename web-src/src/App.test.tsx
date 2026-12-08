@@ -48,6 +48,8 @@ describe("App", () => {
           projectDirectory: "/home/user/demo",
           pasteFolder: null,
           pasteOff: null,
+          tracking: null,
+          trackingOff: null,
         }),
       notify() {},
     };

@@ -8,6 +8,7 @@ pub mod host_runner;
 pub mod hostfs;
 pub mod protocol;
 pub mod router;
+pub mod sessions;
 pub mod settings_files;
 pub mod store;
 

@@ -103,7 +103,13 @@ export function App(props: AppProps) {
     setQuestion({
       tabId: tab.id,
       whileRunning: true,
-      text: restartQuestion(tab.config, Manager.folderOf(tab), changes(tab.staged), tab.info?.runtimeEntryCount ?? 0),
+      text: restartQuestion(
+        tab.config,
+        Manager.folderOf(tab),
+        changes(tab.staged),
+        tab.info?.runtimeEntryCount ?? 0,
+        tab.tracking !== undefined,
+      ),
       confirm: "Restart",
       onYes: () => manager.restart(tab.id),
     });

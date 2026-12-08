@@ -3,12 +3,12 @@
 
 use serde::Serialize;
 
-use super::command::{self, StartMode};
+use super::command::{self, SessionHook, StartMode};
 use super::locator::resolve_project_directory;
 use super::version::CapabilityStatus;
 use super::{Hole, instance_id};
 use crate::cli::CliRunner;
-use crate::model::SandboxConfig;
+use crate::model::{ResolvedSettings, SandboxConfig};
 use crate::paths::component_count;
 
 /// What the page needs to start the terminal.
@@ -66,6 +66,42 @@ pub fn project_folder(directory: &str) -> String {
         .to_owned()
 }
 
+/// What the session tracking of a start is decided from. The settings can hold secrets: never logged.
+pub struct SessionContext<'a> {
+    pub instance_id: &'a str,
+    pub settings: &'a ResolvedSettings,
+    pub project_directory: &'a str,
+    pub debug: bool,
+}
+
+fn refused(
+    config: &SandboxConfig,
+    directory: &str,
+    restart: bool,
+    not_started: &str,
+    message: String,
+) -> StartRefusal {
+    let message = if message.trim().is_empty() {
+        "Hole gave no reason.".to_owned()
+    } else {
+        message
+    };
+    StartRefusal {
+        title: not_started.into(),
+        body: format!(
+            "{} '{}' in '{}': {message}",
+            if restart {
+                "Cannot restart"
+            } else {
+                "Cannot start"
+            },
+            config.agent_spec(),
+            project_folder(directory)
+        ),
+        reason: "Hole refused the settings",
+    }
+}
+
 impl<R: CliRunner + ?Sized> Hole<'_, R> {
     /// Prepares a start (or a restart, which only changes the texts).
     ///
@@ -88,12 +124,15 @@ impl<R: CliRunner + ?Sized> Hole<'_, R> {
             ide_project_root,
             home,
             |_| None,
+            |_| None,
             &mut random_below,
         )
     }
 
     /// [`prepare_start`](Self::prepare_start) with the folders of the start: `paste_folder(instance_id)`
-    /// creates the instance's image paste folder and returns its host path (`None`: no image paste).
+    /// creates the instance's image paste folder and returns its host path (`None`: no image paste);
+    /// `session_hook` decides the session tracking of the start, called only when the settings were resolved
+    /// (`None`: the start is not tracked).
     #[allow(clippy::too_many_arguments)]
     pub fn prepare_start_with(
         &self,
@@ -103,6 +142,7 @@ impl<R: CliRunner + ?Sized> Hole<'_, R> {
         ide_project_root: Option<&str>,
         home: Option<&str>,
         mut paste_folder: impl FnMut(&str) -> Option<String>,
+        mut session_hook: impl FnMut(&SessionContext<'_>) -> Option<SessionHook>,
         random_below: &mut impl FnMut(usize) -> usize,
     ) -> Result<PreparedStart, StartRefusal> {
         let not_started = if restart {
@@ -142,29 +182,14 @@ impl<R: CliRunner + ?Sized> Hole<'_, R> {
         let typed = config.project_path.trim();
         let project_directory = ide_project_root
             .and_then(|root| resolve_project_directory(root, typed, home.unwrap_or_default()));
+        let mut resolved = None;
         if capability.supports_resolve()
             && let Some(directory) = &project_directory
-            && let Err(e) = self.resolve_settings(&config.agent_spec(), directory)
         {
-            let message = if e.0.trim().is_empty() {
-                "Hole gave no reason.".to_owned()
-            } else {
-                e.0
-            };
-            return Err(StartRefusal {
-                title: not_started.into(),
-                body: format!(
-                    "{} '{}' in '{}': {message}",
-                    if restart {
-                        "Cannot restart"
-                    } else {
-                        "Cannot start"
-                    },
-                    config.agent_spec(),
-                    project_folder(directory)
-                ),
-                reason: "Hole refused the settings",
-            });
+            match self.resolve_settings(&config.agent_spec(), directory) {
+                Ok(settings) => resolved = Some(settings),
+                Err(e) => return Err(refused(config, directory, restart, not_started, e.0)),
+            }
         }
         let instance_id = instance_id::generate(&mut *random_below);
         // before the spawn: Hole skips a missing library with only a warning
@@ -173,13 +198,20 @@ impl<R: CliRunner + ?Sized> Hole<'_, R> {
         } else {
             None
         };
-        let args =
-            command::start(config, &instance_id, mode, paste.as_deref(), None).map_err(|e| {
-                StartRefusal {
-                    title: not_started.into(),
-                    body: e.0,
-                    reason: "the start command could not be built",
-                }
+        let hook = match (&resolved, &project_directory) {
+            (Some(settings), Some(directory)) => session_hook(&SessionContext {
+                instance_id: &instance_id,
+                settings,
+                project_directory: directory,
+                debug: mode == StartMode::Debug,
+            }),
+            _ => None,
+        };
+        let args = command::start(config, &instance_id, mode, paste.as_deref(), hook.as_ref())
+            .map_err(|e| StartRefusal {
+                title: not_started.into(),
+                body: e.0,
+                reason: "the start command could not be built",
             })?;
         // the IDE's terminal takes at most 256 arguments of 4096 UTF-16 units, without NUL
         if args.len() > 256

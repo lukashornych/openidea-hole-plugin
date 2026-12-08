@@ -35,6 +35,7 @@ the home directory and the environment as parameters, and runs programs through 
 | `hole::instance_id` | instance IDs (`[a-z0-9]{6}`) from a caller-supplied random source |
 | `paths` | Hole's path rules (`$VAR` expansion, `~`, relative paths) and lexical normalisation |
 | `git` | `git worktree list --porcelain` and the linked-worktree rule |
+| `agent` | agent sessions: `AgentKind` (hook and resume arguments, session ID shape), `AgentHome::find` (the host folder of the agent's sessions by Hole's mount rules), the Claude transcript and Codex rollout readers over the `AgentFiles` trait, `current_session` (the hook's last event), `args_conflict`, `tracked_home` (why a start is not tracked), `ResumePolicy` / `resume_id` |
 | `testing` | native only (`testing` feature): the std `CliRunner`, the fake `hole` harness, temporary directories, samples |
 
 `Hole<'_, R: CliRunner>` is the client: one method per Hole command, each with a time budget (`*_TIMEOUT`). The
@@ -71,6 +72,7 @@ SDK included, and `#[serde(flatten)]` in the protocol), so it is not enabled.
 | `forms` | the facts and the preview of the sandbox form |
 | `store` | the storage keys of favourites, recent folders and dialog states |
 | `folders` | the plugin's per-instance folders (`<plugin dir>/paste/<id>`, `…/session/<id>`): created with `mkdir -p` (`process:mkdir`), removed with `rm -rf` (`process:rm`), only ever at paths computed from the plugin directory, a fixed name and a validated instance ID; the pasted images |
+| `sessions` | session tracking on the host: `HostFiles` (`AgentFiles` through `hostfs` and the `fs.read:~/.claude` / `fs.read:~/.codex` grants), the consent (the settings page's `trackClaudeSessions` / `trackCodexSessions`: *ask*, *track*, *off*; while *ask*, the answer stored under `consent/<agent>`), the hook folder (`mkdir -p -m 777`, Claude's `claude-settings.json`), the hook's last event, the older-Hole notice (`notice/older-hole`) |
 | `settings_files` | the Network and Libraries dialogs' view of the settings files and their edits (read through `hostfs`, written with `project.write` inside the IDE project or `fs.write:~/.hole`) |
 
 **The call budget.** A call has 5 s of wall clock (60 s inside `host::begin_task`), and exceeding it crashes the
@@ -112,7 +114,10 @@ both test suites parse the fixtures in `tests/protocol/`, so the definitions can
 |---|---|---|
 | `probe` | — | `capability: { status: supported \| unsupported \| unavailable \| notFound, message, version }` |
 | `list` | `instanceId?` (validated before Hole runs, so it can never pass for an option) | `instances: InstanceInfo[]` |
-| `prepareStart` | `config: SandboxConfig`, `mode: agent \| debug`, `restart` | `program`, `args`, `env` (`TERM`), `instanceId`, `projectDirectory` (null when unknown) |
+| `prepareStart` | `config: SandboxConfig`, `mode: agent \| debug`, `restart`, `tracking?: { policy: new \| resume (sessionId) \| continue (exitedSession, exitedResumeFailed, runningInstance) }` | `program`, `args`, `env` (`TERM`), `instanceId`, `projectDirectory` (null when unknown), `pasteFolder`, `pasteOff`, `tracking: { agent, resumeId, hooked }` (null when untracked), `trackingOff` (why a start the user wants tracked is not) |
+| `sessionOffer` | `config`, `mode`, `open: { instanceId, resumeId }[]` (the running tracked tabs) | `state: off` (`reason`, `olderHole`) \| `consent` (`agent`, `question`, `reason`) \| `offer` (`agent`, `sessions`, `openElsewhere`); inside a task: probe, `resolve`, the agent's files |
+| `setConsent` | `agent`, `track` | — (`consent/<agent>`) |
+| `dismissOlderHole` / `recheckHole` | — | — / `supported`, `text` (the answer to *I have updated*) |
 | `notify` | `level: info \| warning \| error`, `title`, `body` | — |
 | `checkout` | `directory` | `checkout: none \| main \| worktree \| external \| externalWorktree` (`git worktree list` of the directory and of the IDE project root: the same main worktree means the IDE project's repository, so a symlinked root still counts; `none` without git or `process:git`) |
 | `settingsFile` | `scope: global \| project`, `projectDirectory` | `file: { path, exists }`; a failure is notified |
@@ -140,7 +145,7 @@ both test suites parse the fixtures in `tests/protocol/`, so the definitions can
 | `pageState` / `savePageState` | `key` (`[a-z0-9/-]`) / `key`, `value` | a page's small memory across openings (`page/<key>`) |
 | `copyFromSandbox` / `copyTooLarge` | `text`, `title` / `title` | — (the clipboard, and the window's status bar item `hole-clipboard`) |
 | `pasteImage` | `instanceId`, `name` (`[0-9a-z-]`), `data` (PNG, base64) | `path` in the sandbox (`/tmp/hole-idea-paste/<name>.png`) |
-| `cleanupFolders` | `instanceId` | — (`rm -rf` of the instance's paste and session folders) |
+| `cleanupFolders` | `instanceId`, `agent?` | `lastSession` (with `agent`: the hook's last event, read first), then `rm -rf` of the instance's paste and session folders |
 | `sweepFolders` | — | — (folders of instances not in `hole list`, older than 10 minutes) |
 | `pathStates` | `paths` (absolute) | `states`: `file`, `directory` or null (missing, or the plugin may not look) |
 
@@ -164,7 +169,8 @@ closes (the `closed` view event), because a config may hold agent arguments. The
 and *Hole: Start Favourite…* bring the tool window to the front and open `new-sandbox` / `favourites`.
 
 **Storage** (`store.rs`, the `storage` capability): `favourites/global`, `favourites/project/<FNV-1a hash of the
-project root>` (a key is at most 256 bytes), `recent-folders`, `dialog/<id>`, `close-offer/<dialog>`, `page/<key>`. Values are the pages' JSON; the pages read them leniently (`favourites/model.ts`
+project root>` (a key is at most 256 bytes), `recent-folders`, `dialog/<id>`, `close-offer/<dialog>`, `page/<key>`,
+`consent/<agent>`, `notice/older-hole`. Values are the pages' JSON; the pages read them leniently (`favourites/model.ts`
 `fromStored`), so a missing field gets the default of a fresh New Sandbox dialog.
 
 **The home directory.** The component has no environment, and the `fs` API takes `~/` but never says where it
@@ -177,6 +183,18 @@ without a shell and would not expand it). It is asked only when a value needs it
 2.8.0+, only when the project root is readable), then the instance ID and the arguments. Every refusal is shown to the
 user by the code itself (a notification, Hole's message never logged); the error reply only tells the page that
 nothing may start.
+
+**Session tracking** splits the IntelliJ start (one background thread with blocking questions) at its questions,
+because a call may not wait for the user: `sessionOffer` (probe, `resolve`, `tracked_home`, the consent, the
+sessions) → the page asks (consent, session popup) → `prepareStart` with `tracking`, which decides everything again
+from fresh facts (the consent may have changed, the user may have edited the settings meanwhile): `tracked_home`,
+`resume_id`, the hook folder. The resume ID of a restart is decided in that call: a running attempt's folder still
+exists, so the code reads its last event (`runningInstance`); an ended attempt's was read by `cleanupFolders` and the
+page carries it (`exitedSession`, otherwise the session the attempt was started to resume, and `exitedResumeFailed`
+when it resumed one and ended by itself with an error before its hook reported). The folder is world-writable
+(`-m 777`, under the owner-only plugin directory) and `events.jsonl` is left to the hook to create, so a container
+user with another UID can append; the plugin writes only `claude-settings.json` (owner-only, readable by a container
+that maps the owner's UID, as Hole does on Linux, and through the VM's file sharing on macOS).
 
 ## The page (`web-src/src`)
 
@@ -191,6 +209,7 @@ nothing may start.
 | `session/poller.ts` | one `list` per round for all tabs, 1 s while an instance is unseen or starting, 10 s otherwise, never overlapping |
 | `session/manager.ts` | the tabs and their lifecycle (below), selection with `TabHistory` |
 | `session/presentation.ts` | tab title, tooltip, restart question |
+| `session/tracking.ts`, `ui/SessionPrompts.tsx` | the questions of a tracked start (`SessionChooser`: consent, session popup, the older-Hole notice; the popup opens at once for an agent whose last offer listed sessions), the popup's rows and relative times; drawn over the tool window in a root of their own |
 | `session/staged.ts`, `session/header.ts` | the pill changes waiting for a restart; what the header shows (`headerModel`) |
 | `App.tsx`, `ui/` | the tab strip, the header, the empty state, the questions; DOM only, decisions come from the modules above |
 | `favourites/` | favourites and their storage form, the empty-state lines, the location rows, the recent folders (`model.ts`); form validation (`form.ts`); starting a favourite (`start.ts`) |
@@ -200,7 +219,8 @@ nothing may start.
 
 **A tab's lifecycle** (`SessionManager`):
 
-- **Start:** at most 8 live sessions (the IDE's limit) → `prepareStart` → only then a tab opens, the program is spawned
+- **Start:** at most 8 live sessions (the IDE's limit) → the session questions (`chooseSession`; Esc in the popup
+  starts nothing) → `prepareStart` → only then a tab opens, the program is spawned
   in a new PTY session (`t<tab>-<attempt>`, never reused) and the instance subscribes to the poller. A refused start
   opens no tab.
 - **Status:** `hole list` moves `starting` → `running` → `stopping`. Once an instance was seen, a successful poll that

@@ -1,0 +1,18 @@
+{
+  "hole": 1,
+  "kind": "reply",
+  "id": "7",
+  "ok": true,
+  "state": "offer",
+  "agent": "claude",
+  "sessions": [
+    {
+      "id": "6f1c2d3e-4a5b-4c6d-8e7f-001122334455",
+      "title": "Fix the cart total",
+      "firstPrompt": "The cart total ignores discounts",
+      "gitBranch": "main",
+      "lastActivity": 1765190000
+    }
+  ],
+  "openElsewhere": []
+}

@@ -447,7 +447,10 @@ sessions. There are no folder settings in the plugin.
 
 > **OpenIDEA:** the plugin reads the sessions under the optional `fs.read:~/.claude` / `fs.read:~/.codex`
 > permissions. A host folder outside them (another `CLAUDE_CONFIG_DIR`, a profile's mount elsewhere) or a refused
-> permission turns tracking off, with the reason in the tab.
+> permission turns tracking off, with the reason in the tab: a dim line *Session tracking is off: …* above Hole's
+> output (only when the user wants the agent tracked). `$VAR` in the settings is expanded with `HOME` only (the
+> plugin has no other variable of the environment); a value with another variable turns tracking off. Each session
+> file is read whole through the IDE (at most 16 MiB), not only its head.
 
 **Consent.** Asked **once per agent type**, at the first start of that agent with Hole 2.8.0 or newer whose settings
 mount the agent's folder (never in Debug Shell): *Track Claude Code sessions in Hole sandboxes?* with the reason —
@@ -459,13 +462,20 @@ page has a group *Agent sessions* with *Track Claude Code sessions* and *Track C
 *Needs Hole 2.8.0 or newer.* when the last probe found an older Hole). The choices are stored in the plugin's settings
 on this machine.
 
-> **OpenIDEA:** the consent is a plugin dialog; the settings page is the plugin's own (`[contributes.settings]`)
-> instead of *Settings › Tools › Hole*, and the choices are not in `options/hole.xml`.
+> **OpenIDEA:** the consent is a question drawn over the tool window; the settings page is the plugin's own
+> (*Settings › Plugins › Hole*, `[contributes.settings]`) and a plugin cannot write its own settings, so each agent
+> has a choice *Ask at the next start* (default) / *Track* / *Don't track* instead of a checkbox: *Track* and
+> *Don't track* win over the answer to the question, which is stored in the plugin's storage and counts while the
+> setting says *Ask*. The settings are not disabled with an older Hole (the page has no conditions on Hole); their
+> description says *Needs Hole 2.8.0 or newer.*
 
 **Older Hole.** With a Hole the plugin supports but without `resolve`, session tracking is off and no consent is
 asked. Once per IDE run the tool window shows *Agent session tracking needs Hole 2.8.0 or newer. Run `hole update`.*
 with **Don't show again** (stored) and **I have updated**, which probes Hole again and answers *Session tracking will
 be offered at the next start of Claude Code or Codex.* or *Still Hole <version>.*
+
+> **OpenIDEA:** a bar at the bottom of the tool window with a × to hide it for this page; it is shown at the first
+> start of Claude Code or Codex that finds such a Hole (the page cannot probe at IDE start without a start).
 
 **Session popup.** A popup styled like the favourites popup, titled *Start '<agent spec>' in '<project>'*, centred
 like the favourites and location popups: first **+ New Session**, then a separator *Sessions* and the
@@ -485,8 +495,11 @@ starts nothing*), a click outside or closing the project starts nothing and tell
 are loading. Both entry points (New
 Sandbox and favourites) show it.
 
-> **OpenIDEA:** a plugin popup, centred instead of at the mouse pointer; the page updates the open popup instead of
-> replacing it; no shell environment is read (see [Hole communication](#hole-communication)).
+> **OpenIDEA:** a popup drawn over the tool window, centred instead of at the mouse pointer; the page updates the
+> open popup instead of replacing it; no shell environment is read (see [Hole communication](#hole-communication)).
+> Instead of speed search a filter field has the focus (it matches the title and the first prompt); ↑ / ↓ and Enter
+> choose, as does a click. It opens at once (with *Loading sessions…*) for an agent whose last offer in this tool
+> window listed sessions, not after a probe of the IDE start.
 
 - **Claude** sessions are the transcripts `<folder>/projects/<encoded project path>/<id>.jsonl` of this project's
   real path, newest 50; each shows only when it has a prompt that is not a local command (a `/clear`-only session is

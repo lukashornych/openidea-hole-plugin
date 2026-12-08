@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type InstanceInfo, type PrepareStartReply, type SandboxConfig, type StartMode, defaultConfig } from "../protocol";
+import {
+  type InstanceInfo,
+  type PrepareStartReply,
+  type SandboxConfig,
+  type StartMode,
+  type TrackingRequest,
+  defaultConfig,
+} from "../protocol";
 import type { PtyHandlers, SpawnRequest } from "../terminal/ptyClient";
 import {
   GONE_GRACE_MS,
@@ -75,6 +82,8 @@ function prepared(instanceId = `id${String(++ids).padStart(4, "0")}`): PrepareSt
     projectDirectory: "/home/user/demo",
     pasteFolder: null,
     pasteOff: null,
+    tracking: null,
+    trackingOff: null,
   };
 }
 
@@ -427,5 +436,105 @@ describe("SessionManager", () => {
     const { view } = await started("debug");
     manager.setAgentTitle(view.id, "✳ Fix");
     expect(manager.views()[0]).toMatchObject({ agentTitle: "✳ Fix", mode: "debug" });
+  });
+});
+
+describe("SessionManager with session tracking", () => {
+  const ID = "6f1c2d3e-4a5b-4c6d-8e7f-001122334455";
+  let pty: FakePty;
+  let requests: (TrackingRequest | undefined)[];
+  let choice: TrackingRequest | null | undefined;
+  let lastSession: string | undefined;
+  let cleaned: [string, string | undefined][];
+  let manager: SessionManager;
+  let terminals: FakeTerminals;
+  let listed: InstanceInfo[];
+
+  function trackedReply(resumeId: string | null): PrepareStartReply {
+    return { ...prepared(), tracking: { agent: "claude", resumeId, hooked: true } };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    pty = new FakePty();
+    terminals = new FakeTerminals();
+    requests = [];
+    cleaned = [];
+    choice = { policy: "resume", sessionId: ID };
+    lastSession = undefined;
+    listed = [];
+    const services: StartServices = {
+      prepare: (_config, _mode, _restart, tracking) => {
+        requests.push(tracking);
+        if (tracking === undefined) return Promise.resolve(prepared());
+        const resume = tracking.policy === "resume" ? tracking.sessionId : tracking.policy === "continue" ? (tracking.exitedSession ?? null) : null;
+        return Promise.resolve(trackedReply(tracking.policy === "continue" && tracking.exitedResumeFailed ? null : resume));
+      },
+      chooseSession: () => Promise.resolve(choice),
+      cleanup: (instanceId, agent) => {
+        cleaned.push([instanceId, agent]);
+        return Promise.resolve(lastSession);
+      },
+      notify: () => {},
+    };
+    const poller = new MetadataPoller(() => Promise.resolve(listed), FAST_INTERVAL_MS, FAST_INTERVAL_MS);
+    manager = new SessionManager(services, pty, poller, terminals, () => Date.now());
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("starts nothing when the popup is cancelled", async () => {
+    choice = null;
+    await manager.start(defaultConfig(), "agent");
+    expect(manager.views()).toEqual([]);
+    expect(requests).toEqual([]);
+  });
+
+  it("continues the session the hook reported when an exited tab is relaunched", async () => {
+    await manager.start(defaultConfig(), "agent");
+    const tab = manager.views()[0];
+    expect(tab.tracking?.resumeId).toBe(ID);
+    lastSession = "7a1c2d3e-4a5b-4c6d-8e7f-001122334455";
+    pty.exit(pty.last().id, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cleaned).toEqual([[tab.instanceId, "claude"]]);
+    expect(manager.views()[0].state).toBe("exited");
+    expect(manager.restart(tab.id)).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests.at(-1)).toEqual({ policy: "continue", exitedSession: lastSession, exitedResumeFailed: false });
+  });
+
+  it("drops a resumed session that failed before its hook reported", async () => {
+    await manager.start(defaultConfig(), "agent");
+    const tab = manager.views()[0];
+    pty.exit(pty.last().id, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    manager.restart(tab.id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests.at(-1)).toEqual({ policy: "continue", exitedSession: ID, exitedResumeFailed: true });
+  });
+
+  it("lets the code read the running attempt's session on a restart, and tells why tracking is off", async () => {
+    await manager.start(defaultConfig(), "agent");
+    const tab = manager.views()[0];
+    listed = [instance(tab.instanceId, "running")];
+    await vi.advanceTimersByTimeAsync(FAST_INTERVAL_MS);
+    expect(manager.restart(tab.id)).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests.at(-1)).toEqual({
+      policy: "continue",
+      exitedSession: ID,
+      exitedResumeFailed: false,
+      runningInstance: tab.instanceId,
+    });
+
+    choice = { policy: "new" };
+    const services = (manager as unknown as { services: StartServices }).services;
+    services.prepare = () => Promise.resolve({ ...prepared(), trackingOff: "no files.include brings ~/.claude" });
+    await manager.start(defaultConfig(), "agent");
+    const second = manager.views().at(-1)!;
+    expect(terminals.written.get(second.id)).toContain("Session tracking is off: no files.include brings ~/.claude.");
   });
 });

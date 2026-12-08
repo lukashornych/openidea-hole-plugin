@@ -62,7 +62,11 @@ export function agentSpec(config: SandboxConfig): string {
 export type Request =
   | { type: "probe" }
   | { type: "list"; instanceId?: string }
-  | { type: "prepareStart"; config: SandboxConfig; mode: StartMode; restart: boolean }
+  | { type: "prepareStart"; config: SandboxConfig; mode: StartMode; restart: boolean; tracking?: TrackingRequest }
+  | { type: "sessionOffer"; config: SandboxConfig; mode: StartMode; open: OpenTab[] }
+  | { type: "setConsent"; agent: AgentKind; track: boolean }
+  | { type: "dismissOlderHole" }
+  | { type: "recheckHole" }
   | { type: "notify"; level: Level; title: string; body: string }
   | { type: "checkout"; directory: string }
   | { type: "settingsFile"; scope: Scope; projectDirectory: string }
@@ -71,7 +75,7 @@ export type Request =
   | { type: "copyFromSandbox"; text: string; title: string }
   | { type: "copyTooLarge"; title: string }
   | { type: "pasteImage"; instanceId: string; name: string; data: string }
-  | { type: "cleanupFolders"; instanceId: string }
+  | { type: "cleanupFolders"; instanceId: string; agent?: AgentKind }
   | { type: "sweepFolders" }
   | { type: "pathStates"; paths: string[] }
   | { type: "copy"; text: string }
@@ -303,7 +307,56 @@ export interface PrepareStartReply {
   pasteFolder: string | null;
   /** Why the sandbox starts without image paste although it is on. */
   pasteOff: string | null;
+  /** The session tracking of the start; null when it is not tracked. */
+  tracking: TrackingReply | null;
+  /** Why a start the user wants tracked is not (shown in the tab). */
+  trackingOff: string | null;
 }
+
+/** The agents whose sessions the plugin tracks. */
+export type AgentKind = "claude" | "codex";
+
+/** Which session a tracked start begins in. */
+export type TrackingRequest =
+  | { policy: "new" }
+  | { policy: "resume"; sessionId: string }
+  /** A restart: the session the exited attempt was running, when it can be resumed. */
+  | {
+      policy: "continue";
+      exitedSession?: string | null;
+      exitedResumeFailed?: boolean;
+      /** The attempt still runs: the code reads the session its hook reported last. */
+      runningInstance?: string | null;
+    };
+
+export interface TrackingReply {
+  agent: AgentKind;
+  /** The session the start resumes, null for a new one. */
+  resumeId: string | null;
+  /** The hook folder was made: the start reports its sessions. */
+  hooked: boolean;
+}
+
+/** A running tracked tab, for *(open in another tab)*. */
+export interface OpenTab {
+  instanceId: string;
+  resumeId?: string | null;
+}
+
+/** One session of an agent in a project. The texts are whatever the user typed: shown as plain text. */
+export interface SessionSummary {
+  id: string;
+  title: string | null;
+  firstPrompt: string;
+  gitBranch: string | null;
+  /** Seconds since the epoch. */
+  lastActivity: number;
+}
+
+export type SessionOfferReply =
+  | { state: "off"; reason: string | null; olderHole: boolean }
+  | { state: "consent"; agent: AgentKind; question: string; reason: string }
+  | { state: "offer"; agent: AgentKind; sessions: SessionSummary[]; openElsewhere: string[] };
 
 /** A reply of the code: the payload of the request's type, or an error. */
 export type Reply<T> = { hole: 1; kind: "reply"; id: string } & ({ ok: true } & T | { ok: false; error: string });

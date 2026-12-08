@@ -59,7 +59,13 @@ pub fn create(runner: &impl CliRunner, kind: Kind, instance: &str) -> Result<Str
     if let Some(reason) = unmountable(&path) {
         return Err(reason.to_owned());
     }
-    match runner.run("mkdir", &["-p".to_owned(), path.clone()], TIMEOUT) {
+    let mut args = vec!["-p".to_owned()];
+    if kind == Kind::Session {
+        // the sandbox's agent appends to it, possibly as another user; the plugin directory is the owner's only
+        args.extend(["-m".to_owned(), "777".to_owned()]);
+    }
+    args.push(path.clone());
+    match runner.run("mkdir", &args, TIMEOUT) {
         Ok(result) if result.is_success() => Ok(path),
         Ok(result) => Err(format!("mkdir failed: {}", result.first_stderr_line())),
         // `process:mkdir` refused, or no mkdir to run
@@ -70,9 +76,14 @@ pub fn create(runner: &impl CliRunner, kind: Kind, instance: &str) -> Result<Str
 /// Removes the folders of an instance (best effort: without `process:rm` they stay).
 pub fn remove(runner: &impl CliRunner, instance: &str) {
     for kind in [Kind::Paste, Kind::Session] {
-        if let Some(path) = path(kind, instance) {
-            let _ = runner.run("rm", &["-rf".to_owned(), path], TIMEOUT);
-        }
+        remove_kind(runner, kind, instance);
+    }
+}
+
+/// Removes one folder of an instance (best effort).
+pub fn remove_kind(runner: &impl CliRunner, kind: Kind, instance: &str) {
+    if let Some(path) = path(kind, instance) {
+        let _ = runner.run("rm", &["-rf".to_owned(), path], TIMEOUT);
     }
 }
 

@@ -22,12 +22,20 @@ use crate::protocol::{
     Request, RequestMessage, SettingsFileReply, error_reply, parse_incoming, reply,
 };
 use crate::protocol::{
+    CleanupReply, RecheckReply, SessionOfferReply, TrackingReply, TrackingRequest,
+};
+use crate::protocol::{
     DirectoryReply, FavouritesReply, FoldersReply, PathReply, RootReply, StateReply,
     WorktreesReply, event,
 };
 use crate::protocol::{LibraryEditKind, ModifyOperation, ModifyReply, PathStatesReply};
+use crate::sessions::{self, Consent, HostFiles};
 use crate::settings_files::{self, LibraryEdit};
 use crate::{DIALOGS, VIEW, files, forms, hostfs, store};
+use hole_core::agent::{self, AgentKind};
+use hole_core::hole::command::{SessionHook, StartMode, parse_agent_args};
+use hole_core::hole::locator::resolve_project_directory;
+use hole_core::hole::start::SessionContext;
 use serde_json::Value;
 
 /// The reply to a message of a page, or `None` when it is not a plugin request (or one without an id,
@@ -83,6 +91,7 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
             config,
             mode,
             restart,
+            tracking,
         } => {
             // the probe and `settings resolve` together may take longer than a call
             let _task = host::begin_task(
@@ -96,13 +105,15 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
             let root = project_root();
             let runner = runner(TASK_BUDGET);
             let hole = Hole::new(&runner);
-            // `~` needs the home directory, which only Hole can tell the component
-            let home = if config.project_path.trim().starts_with('~') {
+            // `~` and the agent's folder need the home directory, which only Hole can tell the component
+            let home = if config.project_path.trim().starts_with('~') || tracking.is_some() {
                 hole.home()
             } else {
                 None
             };
             let mut paste_off = None;
+            let mut tracked = None;
+            let mut tracking_off = None;
             let prepared = hole.prepare_start_with(
                 &config,
                 mode,
@@ -116,6 +127,20 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
                         None
                     }
                 },
+                |context| {
+                    let request = tracking.as_ref()?;
+                    let kind = AgentKind::of(&config.agent)?;
+                    match track(&runner, context, kind, request, &config, home.as_deref()) {
+                        Ok((hook, reply)) => {
+                            tracked = Some(reply);
+                            Some(hook)
+                        }
+                        Err(reason) => {
+                            tracking_off = reason;
+                            None
+                        }
+                    }
+                },
                 &mut random_below,
             );
             match prepared {
@@ -126,6 +151,8 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
                         env: BTreeMap::from([("TERM".to_owned(), "xterm-256color".to_owned())]),
                         prepared,
                         paste_off,
+                        tracking: tracked,
+                        tracking_off,
                     },
                 ),
                 Err(refusal) => {
@@ -219,9 +246,42 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
                 Err(reason) => error_reply(&id, &reason),
             }
         }
-        Request::CleanupFolders { instance_id } => {
+        Request::CleanupFolders { instance_id, agent } => {
+            // the hook's last event first: the folder goes with it
+            let last_session = agent
+                .as_deref()
+                .and_then(AgentKind::of)
+                .and_then(|kind| sessions::current_session(&instance_id, kind));
             folders::remove(&runner(CALL_BUDGET), &instance_id);
-            reply(&id, &Empty {})
+            reply(&id, &CleanupReply { last_session })
+        }
+        Request::SessionOffer { config, mode, open } => {
+            let _task = host::begin_task("Listing agent sessions", false);
+            let offer = session_offer(&runner(TASK_BUDGET), &config, mode, &open);
+            reply(&id, &offer)
+        }
+        Request::SetConsent { agent, track } => {
+            let Some(kind) = AgentKind::of(&agent) else {
+                return error_reply(&id, "unknown agent");
+            };
+            match sessions::set_consent(kind, track) {
+                Ok(()) => reply(&id, &Empty {}),
+                Err(e) => error_reply(&id, &e.to_string()),
+            }
+        }
+        Request::DismissOlderHole => match sessions::dismiss_older_hole() {
+            Ok(()) => reply(&id, &Empty {}),
+            Err(e) => error_reply(&id, &e.to_string()),
+        },
+        Request::RecheckHole => {
+            let capability = Hole::new(&runner(CALL_BUDGET)).probe();
+            reply(
+                &id,
+                &RecheckReply {
+                    supported: capability.supports_resolve(),
+                    text: sessions::recheck_result(&capability),
+                },
+            )
         }
         Request::SweepFolders => {
             let runner = runner(CALL_BUDGET);
@@ -594,6 +654,125 @@ fn show_status(text: &str) {
 }
 
 /// The root of the invoking window's project, when the plugin may read it.
+/// The session hook of a tracked start; `Err(Some(reason))` when the user wants it tracked but it cannot
+/// be, `Err(None)` when the user does not want it tracked.
+fn track(
+    runner: &impl CliRunner,
+    context: &SessionContext<'_>,
+    kind: AgentKind,
+    request: &TrackingRequest,
+    config: &hole_core::model::SandboxConfig,
+    home: Option<&str>,
+) -> Result<(SessionHook, TrackingReply), Option<String>> {
+    // the settings page may have turned it off since the tab started
+    if sessions::consent(kind) != Consent::Track {
+        return Err(None);
+    }
+    let home = home.ok_or("the plugin cannot tell your home directory".to_owned())?;
+    let files = HostFiles {
+        project_root: project_root(),
+    };
+    let agent_home = agent::tracked_home(
+        context.settings,
+        kind,
+        &parse_agent_args(&config.agent_args),
+        context.debug,
+        context.project_directory,
+        home,
+        &sessions::environment(home),
+        &files,
+    )?;
+    let resume = agent::resume_id(&request.policy(kind.agent()), |session| {
+        agent::has_conversation(&agent_home, context.project_directory, session, &files)
+    });
+    let folder = match sessions::create_folder(runner, context.instance_id, kind) {
+        Ok(folder) => Some(folder),
+        Err(reason) => {
+            host::log(
+                LogLevel::Info,
+                &format!(
+                    "Sandbox {} starts without its session hook: {reason}",
+                    context.instance_id
+                ),
+            );
+            None
+        }
+    };
+    let reply = TrackingReply {
+        agent: kind,
+        resume_id: resume.clone(),
+        hooked: folder.is_some(),
+    };
+    Ok((agent::session_hook(kind, folder, resume.as_deref()), reply))
+}
+
+/// Whether a start asks the consent question or offers the agent's sessions (see [`SessionOfferReply`]).
+fn session_offer(
+    runner: &impl CliRunner,
+    config: &hole_core::model::SandboxConfig,
+    mode: StartMode,
+    open: &[sessions::OpenTab],
+) -> SessionOfferReply {
+    let off = |reason: Option<String>| SessionOfferReply::Off {
+        reason,
+        older_hole: false,
+    };
+    let Some(kind) = AgentKind::of(&config.agent) else {
+        return off(None);
+    };
+    let consent = sessions::consent(kind);
+    if mode == StartMode::Debug || consent == Consent::Off {
+        return off(None);
+    }
+    let hole = Hole::new(runner);
+    let capability = hole.probe();
+    if !capability.supports_resolve() {
+        return SessionOfferReply::Off {
+            reason: None,
+            older_hole: capability.is_supported() && !sessions::older_hole_dismissed(),
+        };
+    }
+    let wanted = |reason: String| off((consent == Consent::Track).then_some(reason));
+    let (Some(root), Some(home)) = (project_root(), hole.home()) else {
+        return wanted("the plugin cannot tell the project or your home directory".into());
+    };
+    let Some(directory) = resolve_project_directory(&root, &config.project_path, &home) else {
+        return off(None);
+    };
+    // a refusal is reported by the start that follows
+    let Ok(settings) = hole.resolve_settings(&config.agent_spec(), &directory) else {
+        return off(None);
+    };
+    let files = HostFiles {
+        project_root: Some(root),
+    };
+    let agent_home = match agent::tracked_home(
+        &settings,
+        kind,
+        &parse_agent_args(&config.agent_args),
+        false,
+        &directory,
+        &home,
+        &sessions::environment(&home),
+        &files,
+    ) {
+        Ok(agent_home) => agent_home,
+        Err(reason) => return wanted(reason),
+    };
+    if consent == Consent::Ask {
+        return SessionOfferReply::Consent {
+            agent: kind,
+            question: sessions::question(kind),
+            reason: sessions::reason(kind),
+        };
+    }
+    SessionOfferReply::Offer {
+        agent: kind,
+        sessions: agent::sessions(&agent_home, &directory, &files, sessions::today()),
+        open_elsewhere: sessions::open_sessions(open, kind).into_iter().collect(),
+    }
+}
+
 fn project_root() -> Option<String> {
     host::invoking_project().and_then(|project| project.root().ok())
 }
@@ -744,6 +923,164 @@ mod tests {
         );
         assert_eq!(host.tasks()[0].title, "Starting Hole sandbox");
         assert!(host.notifications().is_empty());
+    }
+
+    /// A fake Hole 2.8.0 whose settings mount `~/.claude`, and a Claude transcript of the project in the
+    /// mock's files; the session's ID.
+    fn tracked_claude(host: &MockHost, hole: &FakeHole) -> &'static str {
+        let home = hole.root().path().display().to_string();
+        hole.set_env("FAKE_HOLE_VERSION", "hole 2.8.0");
+        let settings = hole.root().path().join("resolved.json");
+        std::fs::write(
+            &settings,
+            r#"{"files": {"include": {"~/.claude": "~/.claude"}}}"#,
+        )
+        .unwrap();
+        hole.set_env("FAKE_HOLE_RESOLVE_JSON", &settings.display().to_string());
+        let id = "6f1c2d3e-4a5b-4c6d-8e7f-001122334455";
+        host.add_external_file(
+            &format!(
+                "{home}/.claude/projects/{}/{id}.jsonl",
+                agent::claude_folder_name(&project(hole))
+            ),
+            // the transcript is of this project
+            &hole_core::testing::sample("agent-sessions/claude/normal.jsonl")
+                .replace("/home/user/project", &project(hole)),
+        );
+        id
+    }
+
+    fn tracking_host(hole: &FakeHole) -> MockHost {
+        let home = hole.root().path().display().to_string();
+        let host = MockHost::install().with_capabilities(&[
+            "project.read",
+            "storage",
+            &format!("fs.read:{home}/.claude"),
+        ]);
+        host.set_project_root(Some(&project(hole)));
+        host
+    }
+
+    fn project(hole: &FakeHole) -> String {
+        hole.root().dir("acme-cms").display().to_string()
+    }
+
+    const OFFER: &str = r#"{"hole": 1, "kind": "request", "id": "o", "type": "sessionOffer",
+        "config": {"agent": "claude"}, "mode": "agent"}"#;
+
+    #[test]
+    fn a_start_asks_for_consent_then_offers_the_sessions() {
+        let hole = FakeHole::install();
+        let host = tracking_host(&hole);
+        let id = tracked_claude(&host, &hole);
+        let consent = ask(&hole, OFFER);
+        assert_eq!(consent["state"], "consent", "{consent}");
+        assert_eq!(
+            consent["question"],
+            "Track Claude Code sessions in Hole sandboxes?"
+        );
+
+        let stored = ask(
+            &hole,
+            r#"{"hole": 1, "kind": "request", "id": "c", "type": "setConsent", "agent": "claude", "track": true}"#,
+        );
+        assert_eq!(stored["ok"], true);
+        let offer = ask(&hole, OFFER);
+        assert_eq!(offer["state"], "offer", "{offer}");
+        assert_eq!(offer["sessions"][0]["id"], id);
+        assert_eq!(host.tasks()[0].title, "Listing agent sessions");
+
+        let debug = ask(
+            &hole,
+            r#"{"hole": 1, "kind": "request", "id": "o", "type": "sessionOffer",
+                "config": {"agent": "claude"}, "mode": "debug"}"#,
+        );
+        assert_eq!(debug["state"], "off");
+        let other = ask(
+            &hole,
+            r#"{"hole": 1, "kind": "request", "id": "o", "type": "sessionOffer",
+                "config": {"agent": "gemini"}, "mode": "agent"}"#,
+        );
+        assert_eq!(other["state"], "off");
+    }
+
+    #[test]
+    fn without_the_mount_or_with_a_conflict_the_reason_is_told_once_tracking_is_wanted() {
+        let hole = FakeHole::install();
+        let host = tracking_host(&hole);
+        tracked_claude(&host, &hole);
+        let conflict = r#"{"hole": 1, "kind": "request", "id": "o", "type": "sessionOffer",
+            "config": {"agent": "claude", "agentArgs": "--continue"}, "mode": "agent"}"#;
+        assert_eq!(
+            ask(&hole, conflict)["reason"],
+            Value::Null,
+            "not asked yet: nothing told"
+        );
+        sessions::set_consent(AgentKind::Claude, true).unwrap();
+        assert_eq!(
+            ask(&hole, conflict)["reason"],
+            "the agent arguments contain --continue"
+        );
+    }
+
+    #[test]
+    fn an_older_hole_shows_its_notice_until_dismissed() {
+        let hole = FakeHole::install();
+        let _host = tracking_host(&hole);
+        let older = ask(&hole, OFFER);
+        assert_eq!(
+            (older["state"].as_str(), older["olderHole"].as_bool()),
+            (Some("off"), Some(true))
+        );
+        ask(
+            &hole,
+            r#"{"hole": 1, "kind": "request", "id": "d", "type": "dismissOlderHole"}"#,
+        );
+        assert_eq!(ask(&hole, OFFER)["olderHole"], false);
+        let recheck = ask(
+            &hole,
+            r#"{"hole": 1, "kind": "request", "id": "r", "type": "recheckHole"}"#,
+        );
+        assert_eq!(recheck["supported"], false);
+        assert_eq!(recheck["text"], "Still Hole 2.6.0.");
+    }
+
+    #[test]
+    fn a_tracked_restart_continues_the_session_with_a_conversation() {
+        let hole = FakeHole::install();
+        let host = tracking_host(&hole);
+        let id = tracked_claude(&host, &hole);
+        sessions::set_consent(AgentKind::Claude, true).unwrap();
+        let start = |exited: &str| {
+            ask(
+                &hole,
+                &format!(
+                    r#"{{"hole": 1, "kind": "request", "id": "s", "type": "prepareStart",
+                    "config": {{"agent": "claude"}}, "mode": "agent", "restart": true,
+                    "tracking": {{"policy": "continue", "exitedSession": "{exited}"}}}}"#
+                ),
+            )
+        };
+        let reply = start(id);
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(reply["tracking"]["resumeId"], id);
+        let args: Vec<&str> = reply["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap())
+            .collect();
+        assert!(args.ends_with(&["--resume", id]), "{args:?}");
+        // the mock's plugin directory cannot be created on this machine: the start only resumes
+        assert_eq!(reply["tracking"]["hooked"], false);
+
+        let unknown = start("7a1c2d3e-4a5b-4c6d-8e7f-001122334455");
+        assert_eq!(unknown["tracking"]["resumeId"], Value::Null);
+
+        host.set_setting("trackClaudeSessions", "\"off\"");
+        let off = start(id);
+        assert_eq!(off["tracking"], Value::Null);
+        assert_eq!(off["trackingOff"], Value::Null);
     }
 
     #[test]
