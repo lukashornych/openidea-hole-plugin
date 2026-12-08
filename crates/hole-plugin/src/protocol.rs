@@ -68,7 +68,35 @@ pub enum Request {
     },
     /// Opens a file: inside the IDE project in an editor, otherwise in the system's editor, otherwise its
     /// path goes to the clipboard. Reply: [`OpenFileReply`].
-    OpenFile { path: String },
+    OpenFile {
+        path: String,
+        /// 1-based line and column of a `path:line:column` link; a file outside the project opens without them.
+        #[serde(default)]
+        line: Option<u32>,
+        #[serde(default)]
+        column: Option<u32>,
+    },
+    /// A program in a sandbox wrote text to the clipboard (OSC 52). Reply: no payload; the status bar says
+    /// what happened.
+    CopyFromSandbox { text: String, title: String },
+    /// A program in a sandbox wrote clipboard text over the limit; the status bar says so. Reply: no payload.
+    CopyTooLarge { title: String },
+    /// A pasted image for a sandbox: PNG bytes in base64, named by the page. Reply: [`PathReply`] with the
+    /// path in the sandbox; an error with the reason.
+    #[serde(rename_all = "camelCase")]
+    PasteImage {
+        instance_id: String,
+        name: String,
+        data: String,
+    },
+    /// The program of an instance has ended: its folders go. Reply: no payload.
+    #[serde(rename_all = "camelCase")]
+    CleanupFolders { instance_id: String },
+    /// Removes folders of instances that are gone (the tool window's page loaded). Reply: no payload.
+    SweepFolders,
+    /// What absolute paths are, as far as the plugin may tell: `file`, `directory` or `null`. Reply:
+    /// [`PathStatesReply`].
+    PathStates { paths: Vec<String> },
     /// Copies text to the clipboard. Reply: no payload; an error when the plugin may not.
     Copy { text: String },
     /// The IDE project root and its git worktrees (not prunable). Reply: [`WorktreesReply`].
@@ -255,6 +283,14 @@ pub struct PrepareStartReply {
     pub env: BTreeMap<String, String>,
     #[serde(flatten)]
     pub prepared: PreparedStart,
+    /// Why the sandbox starts without image paste although it is on (told once, at the first paste).
+    pub paste_off: Option<String>,
+}
+
+/// The reply to [`Request::PathStates`], in the order of the request.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PathStatesReply {
+    pub states: Vec<Option<&'static str>>,
 }
 
 impl std::fmt::Debug for PrepareStartReply {
@@ -498,6 +534,8 @@ mod tests {
             ".",
             "--library",
             "~/lib:rw",
+            "--library",
+            "/home/user/plugin data/paste/r8tq2c:/tmp/hole-idea-paste",
             "--instance-id",
             "r8tq2c",
             "--",
@@ -517,7 +555,9 @@ mod tests {
                         instance_id: "r8tq2c".into(),
                         args,
                         project_directory: Some("/home/user/demo".into()),
+                        paste_folder: Some("/home/user/plugin data/paste/r8tq2c".into()),
                     },
+                    paste_off: None,
                 }
             )),
             json(&fixture("prepare-start-reply.json"))

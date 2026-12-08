@@ -38,6 +38,12 @@ export const REQUEST_TIMEOUT_MS = {
   // `hole settings create` and `get` inside a task
   createSettingsFile: 70_000,
   openFile: 15_000,
+  copyFromSandbox: 10_000,
+  copyTooLarge: 10_000,
+  pasteImage: 30_000,
+  cleanupFolders: 15_000,
+  sweepFolders: 15_000,
+  pathStates: 10_000,
   copy: 10_000,
   projectRoot: 10_000,
   // the IDE's folder chooser waits for the user

@@ -5,15 +5,31 @@
  */
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { type ITheme, Terminal } from "@xterm/xterm";
+import { type IBuffer, type ILink, type ITheme, Terminal } from "@xterm/xterm";
 import type { Terminals } from "../session/manager";
+import { imageOf } from "./imagePaste";
+import { osc52 } from "./osc52";
+import { PathScanner, resolvePath } from "./pathLinks";
 
 /** What a terminal reports to the tab. */
 export interface TerminalEvents {
   input(tabId: string, data: string): void;
   resize(tabId: string, cols: number, rows: number): void;
   title(tabId: string, title: string): void;
+  /** A program wrote text to the clipboard (OSC 52), or text over the limit. */
+  copy(tabId: string, text: string): void;
+  copyTooLarge(tabId: string): void;
+  /** An image was pasted into the terminal. */
+  pasteImage(tabId: string, image: File): void;
+  /** The sandbox's project directory, against which relative paths are resolved; undefined while unknown. */
+  projectDirectory(tabId: string): string | undefined;
+  /** What absolute paths are: `file`, `directory` or null (missing, or the plugin may not look). */
+  pathStates(paths: string[]): Promise<(string | null)[]>;
+  openPath(path: string, line?: number, column?: number): void;
 }
+
+/** How many logical lines before a line its link scan reads (a fragment lives for two lines more). */
+const LINES_BEFORE = 3;
 
 interface Entry {
   terminal: Terminal;
@@ -59,10 +75,67 @@ export class XtermTerminals implements Terminals {
       element.append(entry.terminal.element);
     } else {
       entry.terminal.open(element);
+      // an image on the clipboard is pasted as its path; text goes the usual way
+      (entry.terminal.element as HTMLElement | undefined)?.addEventListener(
+        "paste",
+        (event: ClipboardEvent) => {
+          const image = imageOf(event.clipboardData);
+          if (!image) return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          this.events.pasteImage(tabId, image);
+        },
+        true,
+      );
     }
     entry.observer = new ResizeObserver(() => this.fit(entry));
     entry.observer.observe(element);
     this.fit(entry);
+  }
+
+  /** Whether the tab's program asked for bracketed paste. */
+  bracketedPaste(tabId: string): boolean {
+    return this.entries.get(tabId)?.terminal.modes.bracketedPasteMode ?? false;
+  }
+
+  /** The links of buffer line `y` (1-based): existing files and directories, wrapped paths joined. */
+  private async links(tabId: string, terminal: Terminal, y: number): Promise<ILink[] | undefined> {
+    const directory = this.events.projectDirectory(tabId);
+    if (!directory) return undefined;
+    const buffer = terminal.buffer.active;
+    const current = logicalLine(buffer, y - 1);
+    if (!current) return undefined;
+    // the scanner reads the lines before, so a wrapped path's first part is known
+    const before: string[] = [];
+    let row = current.startRow - 1;
+    while (row >= 0 && before.length < LINES_BEFORE) {
+      const line = logicalLine(buffer, row);
+      if (!line) break;
+      before.unshift(line.text);
+      row = line.startRow - 1;
+    }
+    const scanner = new PathScanner(() => terminal.cols);
+    for (const line of before) scanner.scan(line);
+    const candidates = scanner.scan(current.text);
+    if (!candidates.length) return undefined;
+    const paths = candidates.map((c) => resolvePath(c.path, directory));
+    const states = await this.events.pathStates(paths);
+    const links: ILink[] = [];
+    candidates.forEach((candidate, i) => {
+      const state = states[i];
+      if (!state || (candidate.joined && state !== "file")) return;
+      const at = (offset: number) => ({
+        x: (offset % terminal.cols) + 1,
+        y: current.startRow + Math.floor(offset / terminal.cols) + 1,
+      });
+      links.push({
+        range: { start: at(candidate.start), end: at(Math.max(candidate.start, candidate.end - 1)) },
+        text: current.text.slice(candidate.start, candidate.end),
+        decorations: { underline: true, pointerCursor: true },
+        activate: () => this.events.openPath(paths[i], candidate.line, candidate.column),
+      });
+    });
+    return links.length ? links : undefined;
   }
 
   /** Moves the keyboard focus into the tab's terminal. */
@@ -117,6 +190,16 @@ export class XtermTerminals implements Terminals {
     terminal.onData((data) => this.events.input(tabId, data));
     terminal.onResize(({ cols, rows }) => this.events.resize(tabId, cols, rows));
     terminal.onTitleChange((title) => this.events.title(tabId, title));
+    // OSC 52: the text goes to the host clipboard through the IDE; true: the sequence is handled
+    terminal.parser.registerOscHandler(52, (data) => {
+      const copy = osc52(data);
+      if (copy.kind === "copy") this.events.copy(tabId, copy.text);
+      else if (copy.kind === "tooLarge") this.events.copyTooLarge(tabId);
+      return true;
+    });
+    terminal.registerLinkProvider({
+      provideLinks: (y, callback) => void this.links(tabId, terminal, y).then(callback, () => callback(undefined)),
+    });
     entry = { terminal, fit };
     this.entries.set(tabId, entry);
     return entry;
@@ -128,4 +211,23 @@ export class XtermTerminals implements Terminals {
     if (!element || element.clientWidth === 0 || element.clientHeight === 0) return;
     entry.fit.fit();
   }
+}
+
+/** The logical line a buffer row belongs to: its soft-wrapped rows joined. */
+function logicalLine(buffer: IBuffer, row: number): { text: string; startRow: number } | undefined {
+  let start = row;
+  while (start > 0 && buffer.getLine(start)?.isWrapped) start--;
+  if (!buffer.getLine(start)) return undefined;
+  let text = "";
+  let r = start;
+  for (;;) {
+    const line = buffer.getLine(r);
+    if (!line) break;
+    const next = buffer.getLine(r + 1);
+    // a wrapped row keeps its trailing cells: the next row continues it
+    text += line.translateToString(!next?.isWrapped);
+    if (!next?.isWrapped) break;
+    r++;
+  }
+  return { text, startRow: start };
 }

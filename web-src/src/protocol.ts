@@ -67,7 +67,13 @@ export type Request =
   | { type: "checkout"; directory: string }
   | { type: "settingsFile"; scope: Scope; projectDirectory: string }
   | { type: "createSettingsFile"; scope: Scope; projectDirectory: string }
-  | { type: "openFile"; path: string }
+  | { type: "openFile"; path: string; line?: number; column?: number }
+  | { type: "copyFromSandbox"; text: string; title: string }
+  | { type: "copyTooLarge"; title: string }
+  | { type: "pasteImage"; instanceId: string; name: string; data: string }
+  | { type: "cleanupFolders"; instanceId: string }
+  | { type: "sweepFolders" }
+  | { type: "pathStates"; paths: string[] }
   | { type: "copy"; text: string }
   | { type: "worktrees" }
   | { type: "formChecks"; config: SandboxConfig }
@@ -293,6 +299,10 @@ export interface PrepareStartReply {
   instanceId: string;
   /** Absolute; null when the code could not resolve it. */
   projectDirectory: string | null;
+  /** The host folder mounted for pasted images; null without image paste. */
+  pasteFolder: string | null;
+  /** Why the sandbox starts without image paste although it is on. */
+  pasteOff: string | null;
 }
 
 /** A reply of the code: the payload of the request's type, or an error. */

@@ -70,6 +70,7 @@ SDK included, and `#[serde(flatten)]` in the protocol), so it is not enabled.
 | `hostfs` | files through the host: the project, else the `fs.read` grants; what may not be read is unknown |
 | `forms` | the facts and the preview of the sandbox form |
 | `store` | the storage keys of favourites, recent folders and dialog states |
+| `folders` | the plugin's per-instance folders (`<plugin dir>/paste/<id>`, `…/session/<id>`): created with `mkdir -p` (`process:mkdir`), removed with `rm -rf` (`process:rm`), only ever at paths computed from the plugin directory, a fixed name and a validated instance ID; the pasted images |
 | `settings_files` | the Network and Libraries dialogs' view of the settings files and their edits (read through `hostfs`, written with `project.write` inside the IDE project or `fs.write:~/.hole`) |
 
 **The call budget.** A call has 5 s of wall clock (60 s inside `host::begin_task`), and exceeding it crashes the
@@ -137,6 +138,11 @@ both test suites parse the fixtures in `tests/protocol/`, so the definitions can
 | `editLibrary` | `scope`, `projectDirectory`, `edit: add \| change \| remove`, `hostPath`, `mountPath?`, `readWrite?` | — or the reason |
 | `offerRestartOnClose` | `dialog`, `instanceId` | — (when the dialog closes, the code posts `offerRestart` to the tool window) |
 | `pageState` / `savePageState` | `key` (`[a-z0-9/-]`) / `key`, `value` | a page's small memory across openings (`page/<key>`) |
+| `copyFromSandbox` / `copyTooLarge` | `text`, `title` / `title` | — (the clipboard, and the window's status bar item `hole-clipboard`) |
+| `pasteImage` | `instanceId`, `name` (`[0-9a-z-]`), `data` (PNG, base64) | `path` in the sandbox (`/tmp/hole-idea-paste/<name>.png`) |
+| `cleanupFolders` | `instanceId` | — (`rm -rf` of the instance's paste and session folders) |
+| `sweepFolders` | — | — (folders of instances not in `hole list`, older than 10 minutes) |
+| `pathStates` | `paths` (absolute) | `states`: `file`, `directory` or null (missing, or the plugin may not look) |
 
 **Events** go from the code to the tool window: `{"hole": 1, "kind": "event", "type": "startSandbox" |
 "favouritesChanged" | "offerRestart", …}`. A dialog never talks to the tool window directly: it asks the code, which
@@ -180,7 +186,8 @@ nothing may start.
 | `host/channel.ts` | the one channel to the IDE: requests with ids and timeouts (a late reply is dropped), the `pty-*` messages |
 | `host/runtime.ts` | wiring: channel, PTY client, poller, session manager |
 | `terminal/ptyClient.ts` | the PTY bridge: spawn within the host's limits, ack every chunk on receipt, paced input, a `pty-kill` after any `pty-error` |
-| `terminal/xtermTerminals.ts` | one xterm.js terminal per tab (fit, Unicode 11, IDE theme); the only module the tests do not cover |
+| `terminal/xtermTerminals.ts` | one xterm.js terminal per tab (fit, Unicode 11, IDE theme, the OSC 52 handler, the link provider, the `paste` listener); the only module the tests do not cover |
+| `terminal/osc52.ts`, `terminal/pathLinks.ts`, `terminal/imagePaste.ts` | OSC 52 payloads; path candidates with the wrapped-path joining (a port of the IntelliJ `SandboxPathFilter`); the pasted image and what is typed |
 | `session/poller.ts` | one `list` per round for all tabs, 1 s while an instance is unseen or starting, 10 s otherwise, never overlapping |
 | `session/manager.ts` | the tabs and their lifecycle (below), selection with `TabHistory` |
 | `session/presentation.ts` | tab title, tooltip, restart question |

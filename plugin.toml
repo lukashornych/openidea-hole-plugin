@@ -11,7 +11,7 @@ activation = ["on-view:hole"]
 
 [capabilities]
 required = ["process:hole", "project.read", "storage"]
-optional = ["process:git", "process:xdg-open", "process:open", "clipboard", "fs.read:~/.hole", "fs.write:~/.hole", "project.write"]
+optional = ["process:git", "process:xdg-open", "process:open", "clipboard", "fs.read:~/.hole", "fs.write:~/.hole", "project.write", "process:mkdir", "process:rm"]
 
 [capabilities.reasons]
 "process:hole" = "Runs Hole: `hole start` in the tool window's terminals and `hole list`, `hole settings`, `hole modify` and `hole version` to show and change the sandboxes."
@@ -23,6 +23,8 @@ optional = ["process:git", "process:xdg-open", "process:open", "clipboard", "fs.
 "fs.read:~/.hole" = "Reads Hole's global settings file for the profile names the New Sandbox dialog suggests and for the Network and Libraries dialogs."
 "fs.write:~/.hole" = "Saves network entries and libraries you add or remove in the Network and Libraries dialogs to Hole's global settings file."
 "project.write" = "Saves network entries and libraries you add or remove in the Network and Libraries dialogs to the project's Hole settings file."
+"process:mkdir" = "Creates the plugin's own per-sandbox folders for pasted images and session tracking inside its private directory (the file API cannot create folders). Without it image paste and session tracking are off."
+"process:rm" = "Deletes the plugin's own per-sandbox folders in its private directory when a sandbox ends. Without it they stay."
 "process:git" = "Lists the git worktrees of the project for the tool window's project label and for choosing where a favourite starts."
 
 [[contributes.views]]

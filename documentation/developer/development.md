@@ -144,5 +144,7 @@ saving in another IDE window; two IDE windows with the Hole tool window open (a 
 (Allowed, Host gateway, Blocked; Add with the three choices and Escape, a refused value under the input, Allow /
 Allow on Ports… / Allow `*.parent`, Remove of a runtime entry and of a saved one with the restart offered after
 closing, *Saved in* and the profile source with Hole 2.8.0); the Libraries dialog (Add to either file, Edit, Remove,
-⚠ duplicates, *restart to apply* after reopening, the restart offered after closing); image paste with a screenshot on the clipboard, OSC 52 copy
+⚠ duplicates, *restart to apply* after reopening, the restart offered after closing); image paste with a screenshot on the clipboard (Cmd+V on macOS; the path appears as a bracketed paste; with *Image
+paste* off a warning once), the paste folder gone after the sandbox ends, a path link (relative, absolute,
+`path:12:5`, a path Claude Code wrapped at the right edge or in a table cell), OSC 52 copy
 (`printf '\e]52;c;%s\a' "$(printf 'žluťoučký' | base64)"` in a debug shell), a path link, session resume.

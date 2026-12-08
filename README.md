@@ -5,7 +5,7 @@ Start, manage and switch between [Hole](https://github.com/lukashornych/hole) sa
 
 > **Status: in development.** The *Hole* tool window starts sandboxes in terminal tabs from the New Sandbox dialog
 > and from favourites, with a header for the project, the network and Docker-in-Docker and the settings files, and
-> the Network and Libraries dialogs; the other features below arrive
+> the Network and Libraries dialogs, image paste, OSC 52 copy and file path links; the other features below arrive
 > milestone by milestone. A [plugin for JetBrains IDEs](https://github.com/lukashornych/jetbrains-ide-hole-plugin)
 > with the same behaviour exists already.
 
@@ -45,6 +45,8 @@ OpenIDEA asks you to grant each capability at installation. Optional ones can be
 | Read `~/.hole` (`fs.read:~/.hole`) | no | Reads Hole's global settings file for the profile names the New Sandbox dialog suggests and for the Network and Libraries dialogs. |
 | Write `~/.hole` (`fs.write:~/.hole`) | no | Saves network entries and libraries you add or remove in the Network and Libraries dialogs to Hole's global settings file. |
 | Write the project (`project.write`) | no | Saves network entries and libraries to the project's Hole settings file. |
+| Create folders (`process:mkdir`) | no | Creates the plugin's own per-sandbox folders for pasted images and session tracking inside its private directory (the file API cannot create folders). Without it image paste and session tracking are off. |
+| Delete folders (`process:rm`) | no | Deletes those folders when a sandbox ends. Without it they stay in the plugin's directory. |
 | Run `git` (`process:git`) | no | Lists the git worktrees of the project for the tool window's project label and for choosing where a favourite starts. Without it the project folder name is shown and no worktrees are offered. |
 
 More capabilities are listed here, with the reason, when the feature that needs them is added.

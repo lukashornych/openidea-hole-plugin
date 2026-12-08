@@ -544,7 +544,10 @@ the IDE reads the clipboard; nothing inside the sandbox can read it (writing to 
 
 > **OpenIDEA:** the page takes the image from the browser's `paste` event of the focused terminal (the IDE gives a
 > web view's code no clipboard read); the page sends the PNG to the plugin's code, which writes it into the paste
-> folder.
+> folder. So the image comes with the keys the browser pastes with: `Cmd+V` on macOS, `Ctrl+Shift+V` and
+> `Shift+Insert` elsewhere (and `Ctrl+V` where the browser takes it for a paste); `Ctrl+V` on macOS goes to the
+> program as before. Other formats than PNG are converted to PNG in the page. The 10 MB limit applies to the PNG the
+> code receives.
 
 - **Paste folder**: `<plugin directory>/paste/<instance ID>/` (the plugin directory is private, `0700`), mounted
   read-only with `--library <folder>:/tmp/hole-idea-paste` after the user's libraries; the command preview shows it.
@@ -594,7 +597,9 @@ libraries and worktrees at their host paths), a relative one against the sandbox
 files and directories are linked; files the agent has just created are linked too.
 
 > **OpenIDEA:** the plugin can check only paths inside the IDE project or under its `fs.read` permissions; other
-> paths are not linked. A linked file outside the IDE project opens in the system editor, without the line.
+> paths are not linked. A linked file outside the IDE project opens in the system editor, without the line. The terminal
+> asks for the links of a line when the mouse is over it (xterm.js), so the scan reads the three lines before it to
+> join a wrapped path; a link opens with a click.
 
 Claude Code wraps its output itself, so a long path breaks mid-word into two lines (`…/service/PublishedCampaignSer`,
 then `    vice.java`). The terminal sees two separate lines, and neither part is a path on its own. The plugin links

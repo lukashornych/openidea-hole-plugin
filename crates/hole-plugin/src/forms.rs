@@ -110,9 +110,14 @@ pub struct Preview {
 /// The instance ID the preview shows: the real one is chosen at start.
 const PREVIEW_ID: &str = "xxxxxx";
 
-pub fn preview(config: &SandboxConfig) -> Preview {
+/// `paste_root` is the plugin's directory, for the paste folder the start mounts with image paste on.
+pub fn preview(config: &SandboxConfig, paste_root: Option<&str>) -> Preview {
+    let paste = paste_root
+        .filter(|_| config.image_paste)
+        .map(|root| format!("{}/paste/{PREVIEW_ID}", root.trim_end_matches('/')))
+        .filter(|folder| crate::folders::unmountable(folder).is_none());
     let show = |mode| {
-        command::start(config, PREVIEW_ID, mode, None, None)
+        command::start(config, PREVIEW_ID, mode, paste.as_deref(), None)
             .map(|args| command::display(HOLE_PROGRAM, &args))
             .unwrap_or_else(|_| "—".to_owned())
     };
@@ -202,8 +207,12 @@ mod tests {
             agent_args: "--model opus".into(),
             ..SandboxConfig::default()
         };
+        let config = SandboxConfig {
+            image_paste: false,
+            ..config
+        };
         assert_eq!(
-            preview(&config),
+            preview(&config, Some("/data")),
             Preview {
                 start: "hole start claude '/a b' --instance-id xxxxxx -- --model opus".into(),
                 debug: "hole start claude '/a b' -d --instance-id xxxxxx".into(),
@@ -213,6 +222,11 @@ mod tests {
             agent: " ".into(),
             ..SandboxConfig::default()
         };
-        assert_eq!(preview(&blank).start, "—");
+        assert_eq!(preview(&blank, None).start, "—");
+        let paste = SandboxConfig::default();
+        assert_eq!(
+            preview(&paste, Some("/plugin data")).start,
+            "hole start claude . --library '/plugin data/paste/xxxxxx:/tmp/hole-idea-paste' --instance-id xxxxxx"
+        );
     }
 }

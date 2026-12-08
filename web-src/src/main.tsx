@@ -7,6 +7,9 @@ import type { IdeBridge } from "./host/channel";
 import { createRuntime } from "./host/runtime";
 import { type HoleCapability, agentSpec } from "./protocol";
 import { SessionManager, type TabView } from "./session/manager";
+import type { PluginClient } from "./host/client";
+import { tabTitle } from "./session/presentation";
+import { pasteName, pngBase64, typedPath } from "./terminal/imagePaste";
 import { XtermTerminals } from "./terminal/xtermTerminals";
 import "./main.css";
 
@@ -15,13 +18,59 @@ const ide = window.openidea;
 const bridge: IdeBridge = ide ?? { postMessage() {}, onMessage() {} };
 
 let manager: ReturnType<typeof createRuntime>["manager"] | undefined;
+let pluginClient: PluginClient | undefined;
+const tabOf = (tabId: string) => manager?.views().find((tab) => tab.id === tabId);
+const titleOf = (tabId: string) => {
+  const tab = tabOf(tabId);
+  return tab ? tabTitle(tab.config, tab.agentTitle, SessionManager.folderOf(tab)) : "Hole";
+};
+/** Sandboxes already told why image paste is off: once per instance. */
+const pasteOffTold = new Set<string>();
+let pastes = 0;
+
 const terminals = new XtermTerminals({
   input: (tabId, data) => manager?.input(tabId, data),
   resize: (tabId, cols, rows) => manager?.resize(tabId, cols, rows),
   title: (tabId, title) => manager?.setAgentTitle(tabId, title),
+  copy: (tabId, text) => pluginClient?.copyFromSandbox(text, titleOf(tabId)),
+  copyTooLarge: (tabId) => pluginClient?.copyTooLarge(titleOf(tabId)),
+  pasteImage: (tabId, image) => void pasteImage(tabId, image),
+  projectDirectory: (tabId) => {
+    const tab = tabOf(tabId);
+    return tab?.info?.projectPath ?? tab?.projectDirectory ?? undefined;
+  },
+  pathStates: (paths) => pluginClient?.pathStates(paths) ?? Promise.resolve(paths.map(() => null)),
+  openPath: (path, line, column) => void pluginClient?.openFile(path, line, column),
 });
+
+/** Saves a pasted image into the sandbox's paste folder and types its path in the sandbox. */
+async function pasteImage(tabId: string, image: File): Promise<void> {
+  const tab = tabOf(tabId);
+  if (!tab || !pluginClient) return;
+  if (!tab.pasteFolder) {
+    const reason = tab.config.imagePaste ? (tab.pasteOff ?? "the sandbox has ended") : "image paste is off for this sandbox";
+    if (!pasteOffTold.has(tab.instanceId)) {
+      pasteOffTold.add(tab.instanceId);
+      pluginClient.notify("warning", "Image not pasted", `Images cannot be pasted into this sandbox: ${reason}.`);
+    }
+    return;
+  }
+  if (image.size > 10 * 1000 * 1000 && image.type === "image/png") {
+    pluginClient.notify("warning", "Image not pasted", "The image is larger than 10 MB.");
+    return;
+  }
+  try {
+    const data = await pngBase64(image);
+    const saved = await pluginClient.pasteImage(tab.instanceId, pasteName(new Date(), ++pastes), data);
+    if (saved.path) manager?.input(tabId, typedPath(saved.path, terminals.bracketedPaste(tabId)));
+    else pluginClient.notify("warning", "Image not pasted", saved.error ?? "The image could not be saved.");
+  } catch (e) {
+    pluginClient.notify("warning", "Image not pasted", `The image could not be read: ${String(e)}`);
+  }
+}
 const runtime = createRuntime(bridge, terminals);
 const { client } = runtime;
+pluginClient = client;
 /** This tool window's token: dialogs it opens start their sandboxes here (see `startSandbox`). */
 const origin = runtime.channel.token;
 manager = runtime.manager;
@@ -121,5 +170,7 @@ draw();
 // the first call to the code activates it before any terminal exists (an activation resets every PTY)
 void probe().then(() => {
   rememberActive();
+  // folders of sandboxes that ended while no page watched them (page reloaded, IDE killed)
+  client.sweepFolders();
   return loadFavourites();
 });

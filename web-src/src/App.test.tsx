@@ -46,6 +46,8 @@ describe("App", () => {
           env: {},
           instanceId: "r8tq2c",
           projectDirectory: "/home/user/demo",
+          pasteFolder: null,
+          pasteOff: null,
         }),
       notify() {},
     };

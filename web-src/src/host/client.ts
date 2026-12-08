@@ -139,8 +139,40 @@ export class PluginClient {
     return reply.ok ? reply.file : undefined;
   }
 
-  async openFile(path: string): Promise<void> {
-    await this.channel.request({ type: "openFile", path });
+  async openFile(path: string, line?: number, column?: number): Promise<void> {
+    await this.channel.request({ type: "openFile", path, line, column });
+  }
+
+  copyFromSandbox(text: string, title: string): void {
+    this.channel.request({ type: "copyFromSandbox", text, title }).catch(() => {});
+  }
+
+  copyTooLarge(title: string): void {
+    this.channel.request({ type: "copyTooLarge", title }).catch(() => {});
+  }
+
+  /** Saves a pasted image into a sandbox's paste folder: its path in the sandbox, or the reason it failed. */
+  async pasteImage(instanceId: string, name: string, data: string): Promise<{ path?: string; error?: string }> {
+    try {
+      const reply = await this.channel.request<{ path: string | null }>({ type: "pasteImage", instanceId, name, data });
+      return reply.ok ? { path: reply.path ?? undefined } : { error: reply.error };
+    } catch (e) {
+      return { error: String(e) };
+    }
+  }
+
+  cleanupFolders(instanceId: string): void {
+    this.channel.request({ type: "cleanupFolders", instanceId }).catch(() => {});
+  }
+
+  sweepFolders(): void {
+    this.channel.request({ type: "sweepFolders" }).catch(() => {});
+  }
+
+  async pathStates(paths: string[]): Promise<(string | null)[]> {
+    if (!paths.length) return [];
+    const reply = await this.channel.request<{ states: (string | null)[] }>({ type: "pathStates", paths });
+    return reply.ok ? reply.states : paths.map(() => null);
   }
 
   /** `hole modify` of a sandbox: the entries, the blocked names, or Hole's failure. */

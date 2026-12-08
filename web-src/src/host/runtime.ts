@@ -35,6 +35,7 @@ export function createRuntime(bridge: IdeBridge, terminals: Terminals): Runtime 
       }
     },
     notify: (level, title, body) => client.notify(level, title, body),
+    cleanup: (instanceId) => client.cleanupFolders(instanceId),
     async checkout(directory) {
       const reply = await channel.request<CheckoutReply>({ type: "checkout", directory });
       return reply.ok ? reply.checkout : "none";

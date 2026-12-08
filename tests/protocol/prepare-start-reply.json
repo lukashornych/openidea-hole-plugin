@@ -4,8 +4,25 @@
   "id": "3",
   "ok": true,
   "program": "hole",
-  "env": {"TERM": "xterm-256color"},
+  "env": {
+    "TERM": "xterm-256color"
+  },
   "instanceId": "r8tq2c",
-  "args": ["start", "claude:research", ".", "--library", "~/lib:rw", "--instance-id", "r8tq2c", "--", "--model", "opus"],
-  "projectDirectory": "/home/user/demo"
+  "args": [
+    "start",
+    "claude:research",
+    ".",
+    "--library",
+    "~/lib:rw",
+    "--library",
+    "/home/user/plugin data/paste/r8tq2c:/tmp/hole-idea-paste",
+    "--instance-id",
+    "r8tq2c",
+    "--",
+    "--model",
+    "opus"
+  ],
+  "projectDirectory": "/home/user/demo",
+  "pasteFolder": "/home/user/plugin data/paste/r8tq2c",
+  "pasteOff": null
 }

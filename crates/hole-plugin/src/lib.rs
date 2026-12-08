@@ -2,6 +2,7 @@
 //! everything and owns the sandboxes; the code runs Hole for it.
 
 pub mod files;
+pub mod folders;
 pub mod forms;
 pub mod host_runner;
 pub mod hostfs;

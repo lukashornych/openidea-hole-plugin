@@ -40,6 +40,8 @@ export interface StartServices {
   notify(level: Level, title: string, body: string): void;
   /** The git checkout of a project directory, for the header; `none` when unknown. */
   checkout?(directory: string): Promise<Checkout>;
+  /** The program of an instance has ended: its folders (paste, session) go. */
+  cleanup?(instanceId: string): void;
 }
 
 /** The PTY bridge (`PtyClient`). */
@@ -80,6 +82,10 @@ export interface TabView {
   staged: Staged.StagedChanges;
   /** The git checkout of the project directory (`none` until known). */
   checkout: Checkout;
+  /** The paste folder of the running program; undefined without image paste. */
+  pasteFolder?: string;
+  /** Why image paste is off for the running program although the config has it. */
+  pasteOff?: string;
 }
 
 interface Tab extends TabView {
@@ -144,6 +150,8 @@ export class SessionManager {
       restartingSince: tab.restartingSince,
       staged: tab.staged,
       checkout: tab.checkout,
+      pasteFolder: tab.pasteFolder,
+      pasteOff: tab.pasteOff,
     }));
   }
 
@@ -330,6 +338,8 @@ export class SessionManager {
     tab.sessionId = sessionId;
     tab.state = "starting";
     tab.info = undefined;
+    tab.pasteFolder = prepared.pasteFolder ?? undefined;
+    tab.pasteOff = tab.config.imagePaste ? (prepared.pasteOff ?? undefined) : undefined;
     tab.seen = false;
     tab.earlyOutput = "";
     const size = this.terminals.size(tab.id);
@@ -468,6 +478,8 @@ export class SessionManager {
 
   /** Forgets the tab's program: no more output, exit or metadata of it reaches the tab. */
   private endAttempt(tab: Tab): void {
+    if (tab.sessionId !== undefined) this.services.cleanup?.(tab.instanceId);
+    tab.pasteFolder = undefined;
     tab.sessionId = undefined;
     tab.unsubscribe?.();
     tab.unsubscribe = undefined;

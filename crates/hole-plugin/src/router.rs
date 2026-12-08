@@ -15,6 +15,7 @@ use openidea_plugin::{LogLevel, NotificationLevel};
 use hole_core::git::{self, Checkout};
 use hole_core::hole::settings::{Scope, SettingsFile, SettingsFileOutcome};
 
+use crate::folders;
 use crate::host_runner::{CALL_BUDGET, TASK_BUDGET};
 use crate::protocol::{
     CheckoutReply, Empty, Incoming, Level, ListReply, OpenFileReply, PrepareStartReply, ProbeReply,
@@ -24,7 +25,7 @@ use crate::protocol::{
     DirectoryReply, FavouritesReply, FoldersReply, PathReply, RootReply, StateReply,
     WorktreesReply, event,
 };
-use crate::protocol::{LibraryEditKind, ModifyOperation, ModifyReply};
+use crate::protocol::{LibraryEditKind, ModifyOperation, ModifyReply, PathStatesReply};
 use crate::settings_files::{self, LibraryEdit};
 use crate::{DIALOGS, VIEW, files, forms, hostfs, store};
 use serde_json::Value;
@@ -101,13 +102,21 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
             } else {
                 None
             };
-            let prepared = hole.prepare_start(
+            let mut paste_off = None;
+            let prepared = hole.prepare_start_with(
                 &config,
                 mode,
                 restart,
                 root.as_deref(),
                 home.as_deref(),
-                random_below,
+                |instance| match folders::create(&runner, folders::Kind::Paste, instance) {
+                    Ok(folder) => Some(folder),
+                    Err(reason) => {
+                        paste_off = Some(reason);
+                        None
+                    }
+                },
+                &mut random_below,
             );
             match prepared {
                 Ok(prepared) => reply(
@@ -116,6 +125,7 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
                         program: HOLE_PROGRAM.to_owned(),
                         env: BTreeMap::from([("TERM".to_owned(), "xterm-256color".to_owned())]),
                         prepared,
+                        paste_off,
                     },
                 ),
                 Err(refusal) => {
@@ -171,9 +181,74 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
                 SettingsFileOutcome::Cancelled { .. } => error_reply(&id, "cancelled"),
             }
         }
-        Request::OpenFile { path } => {
-            let opened = files::open(&runner(CALL_BUDGET), &path, project_root().as_deref());
+        Request::OpenFile { path, line, column } => {
+            let opened = files::open_at(
+                &runner(CALL_BUDGET),
+                &path,
+                project_root().as_deref(),
+                line.unwrap_or(1),
+                column.unwrap_or(1),
+            );
             reply(&id, &OpenFileReply { opened })
+        }
+        Request::CopyFromSandbox { text, title } => {
+            let status = match host::copy_to_clipboard(&text) {
+                Ok(()) => format!(
+                    "Hole: copied {} characters from {title}",
+                    text.chars().count()
+                ),
+                Err(_) => "Hole: copying is not permitted".to_owned(),
+            };
+            show_status(&status);
+            reply(&id, &Empty {})
+        }
+        Request::CopyTooLarge { title } => {
+            show_status(&format!("Hole: text from {title} too large to copy"));
+            reply(&id, &Empty {})
+        }
+        Request::PasteImage {
+            instance_id,
+            name,
+            data,
+        } => {
+            let written = folders::decode_base64(&data)
+                .ok_or_else(|| "the image could not be read".to_owned())
+                .and_then(|png| folders::write_image(&instance_id, &name, &png));
+            match written {
+                Ok(path) => reply(&id, &PathReply { path: Some(path) }),
+                Err(reason) => error_reply(&id, &reason),
+            }
+        }
+        Request::CleanupFolders { instance_id } => {
+            folders::remove(&runner(CALL_BUDGET), &instance_id);
+            reply(&id, &Empty {})
+        }
+        Request::SweepFolders => {
+            let runner = runner(CALL_BUDGET);
+            // only when Hole answers: a folder of a running sandbox is never removed on a guess
+            if let Ok(instances) = Hole::new(&runner).list(None) {
+                let running: Vec<String> = instances.into_iter().map(|i| i.instance_id).collect();
+                folders::sweep(&runner, &running);
+            }
+            reply(&id, &Empty {})
+        }
+        Request::PathStates { paths } => {
+            let root = project_root();
+            let states = paths
+                .iter()
+                .take(200)
+                .map(|path| {
+                    if !path.starts_with('/') {
+                        return None;
+                    }
+                    match hostfs::stat(path, root.as_deref()) {
+                        hostfs::PathState::File => Some("file"),
+                        hostfs::PathState::Directory => Some("directory"),
+                        _ => None,
+                    }
+                })
+                .collect();
+            reply(&id, &PathStatesReply { states })
         }
         Request::Copy { text } => match host::copy_to_clipboard(&text) {
             Ok(()) => reply(&id, &Empty {}),
@@ -197,7 +272,10 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
             &id,
             &forms::checks(&runner(CALL_BUDGET), &config, project_root().as_deref()),
         ),
-        Request::Preview { config } => reply(&id, &forms::preview(&config)),
+        Request::Preview { config } => {
+            let root = openidea_plugin::host::fs::plugin_dir().ok();
+            reply(&id, &forms::preview(&config, root.as_deref()))
+        }
         Request::PickDirectory { title, initial } => {
             match host::pick_directory(&title, initial.as_deref()) {
                 Ok(path) => reply(&id, &PathReply { path }),
@@ -501,6 +579,18 @@ fn post_start(
             },
         ),
     )
+}
+
+/// The status bar item of the window that says what the clipboard got.
+fn show_status(text: &str) {
+    let item = openidea_plugin::StatusItem {
+        text: text.to_owned(),
+        tooltip: None,
+        command: None,
+    };
+    if host::set_window_status_item("hole-clipboard", &item).is_err() {
+        host::set_status_item("hole-clipboard", &item);
+    }
 }
 
 /// The root of the invoking window's project, when the plugin may read it.

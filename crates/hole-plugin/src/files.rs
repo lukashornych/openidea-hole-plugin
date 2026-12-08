@@ -18,13 +18,24 @@ const OPENER_TIMEOUT: Duration = Duration::from_secs(3);
 /// Opens `path` (absolute). `xdg-open` is tried before `open`, because on Linux `open` may name another
 /// program (`openvt`); on macOS `xdg-open` has no file to run and fails at once.
 pub fn open(runner: &impl CliRunner, path: &str, project_root: Option<&str>) -> Opened {
+    open_at(runner, path, project_root, 1, 1)
+}
+
+/// [`open`] at a 1-based line and column; a file outside the project opens without them.
+pub fn open_at(
+    runner: &impl CliRunner,
+    path: &str,
+    project_root: Option<&str>,
+    line: u32,
+    column: u32,
+) -> Opened {
     // never an option, a URL or a scheme for the opener: only absolute paths
     if !path.starts_with('/') {
         return Opened::No;
     }
     if project_root.is_some_and(|root| is_within(path, root)) {
         // a project file never goes to the system opener (which would run it by its type)
-        if host::open_location(path, 0, 0).is_ok() {
+        if host::open_location(path, line.saturating_sub(1), column.saturating_sub(1)).is_ok() {
             return Opened::Editor;
         }
         host::notify(

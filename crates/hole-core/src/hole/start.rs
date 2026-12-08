@@ -22,6 +22,8 @@ pub struct PreparedStart {
     /// The absolute project directory, `None` when it could not be resolved (Hole still resolves the
     /// typed path against the working directory).
     pub project_directory: Option<String>,
+    /// The host folder mounted for pasted images, `None` without image paste.
+    pub paste_folder: Option<String>,
 }
 
 impl std::fmt::Debug for PreparedStart {
@@ -77,7 +79,31 @@ impl<R: CliRunner + ?Sized> Hole<'_, R> {
         restart: bool,
         ide_project_root: Option<&str>,
         home: Option<&str>,
-        random_below: impl FnMut(usize) -> usize,
+        mut random_below: impl FnMut(usize) -> usize,
+    ) -> Result<PreparedStart, StartRefusal> {
+        self.prepare_start_with(
+            config,
+            mode,
+            restart,
+            ide_project_root,
+            home,
+            |_| None,
+            &mut random_below,
+        )
+    }
+
+    /// [`prepare_start`](Self::prepare_start) with the folders of the start: `paste_folder(instance_id)`
+    /// creates the instance's image paste folder and returns its host path (`None`: no image paste).
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_start_with(
+        &self,
+        config: &SandboxConfig,
+        mode: StartMode,
+        restart: bool,
+        ide_project_root: Option<&str>,
+        home: Option<&str>,
+        mut paste_folder: impl FnMut(&str) -> Option<String>,
+        random_below: &mut impl FnMut(usize) -> usize,
     ) -> Result<PreparedStart, StartRefusal> {
         let not_started = if restart {
             "Hole sandbox not restarted"
@@ -140,12 +166,20 @@ impl<R: CliRunner + ?Sized> Hole<'_, R> {
                 reason: "Hole refused the settings",
             });
         }
-        let instance_id = instance_id::generate(random_below);
+        let instance_id = instance_id::generate(&mut *random_below);
+        // before the spawn: Hole skips a missing library with only a warning
+        let paste = if config.image_paste {
+            paste_folder(&instance_id)
+        } else {
+            None
+        };
         let args =
-            command::start(config, &instance_id, mode, None, None).map_err(|e| StartRefusal {
-                title: not_started.into(),
-                body: e.0,
-                reason: "the start command could not be built",
+            command::start(config, &instance_id, mode, paste.as_deref(), None).map_err(|e| {
+                StartRefusal {
+                    title: not_started.into(),
+                    body: e.0,
+                    reason: "the start command could not be built",
+                }
             })?;
         // the IDE's terminal takes at most 256 arguments of 4096 UTF-16 units, without NUL
         if args.len() > 256
@@ -164,6 +198,7 @@ impl<R: CliRunner + ?Sized> Hole<'_, R> {
             instance_id,
             args,
             project_directory,
+            paste_folder: paste,
         })
     }
 }

@@ -73,6 +73,8 @@ function prepared(instanceId = `id${String(++ids).padStart(4, "0")}`): PrepareSt
     env: { TERM: "xterm-256color" },
     instanceId,
     projectDirectory: "/home/user/demo",
+    pasteFolder: null,
+    pasteOff: null,
   };
 }
 

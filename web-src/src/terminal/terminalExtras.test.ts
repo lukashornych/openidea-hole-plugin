@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import { LIMIT, osc52 } from "./osc52";
+import { PathScanner, resolvePath } from "./pathLinks";
+
+const COLUMNS = 60;
+
+function edgeLine(text: string): string {
+  return " ".repeat(COLUMNS - text.length) + text;
+}
+
+function tableRow(number: string, date: string, commit: string, path: string): string {
+  const pad = (s: string, n: number) => s.padEnd(n);
+  return `  │ ${pad(number, 3)} │ ${pad(date, 7)} │ ${pad(commit, 8)} │ ${pad(path, 25)} │`;
+}
+
+function paths(scanner: PathScanner, line: string) {
+  return scanner.scan(line).map((c) => [line.slice(c.start, c.end), c.path, c.joined, c.line, c.column]);
+}
+
+describe("OSC 52", () => {
+  const b64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+
+  it("copies valid UTF-8 text whatever the target", () => {
+    expect(osc52(`c;${b64("žluťoučký kůň")}`)).toEqual({ kind: "copy", text: "žluťoučký kůň" });
+    expect(osc52(`;${b64("x")}`)).toEqual({ kind: "copy", text: "x" });
+    expect(osc52(`p;${b64("wrapped text").replace(/(.{4})/g, "$1\n")}`)).toEqual({ kind: "copy", text: "wrapped text" });
+  });
+
+  it("ignores queries, empty and invalid payloads, and drops oversized ones", () => {
+    expect(osc52("c;?")).toEqual({ kind: "ignore" });
+    expect(osc52("c;")).toEqual({ kind: "ignore" });
+    expect(osc52("c;not base64!")).toEqual({ kind: "ignore" });
+    expect(osc52("c;/w==")).toEqual({ kind: "ignore" });
+    expect(osc52("nodata")).toEqual({ kind: "ignore" });
+    expect(osc52(`c;${"A".repeat(LIMIT + 4)}`)).toEqual({ kind: "tooLarge" });
+  });
+});
+
+describe("path links", () => {
+  it("finds paths with line and column, not URLs, home paths or numbers", () => {
+    const scanner = new PathScanner(() => COLUMNS);
+    expect(paths(scanner, "Edited src/main/Shop.java:12:5 and done.")).toEqual([
+      ["src/main/Shop.java:12:5", "src/main/Shop.java", false, 12, 5],
+    ]);
+    expect(paths(scanner, "Compare /opt/lib/Cart.java:3 with ./README.md.").map((p) => p[0])).toEqual([
+      "/opt/lib/Cart.java:3",
+      "./README.md",
+    ]);
+    expect(paths(scanner, "See src/čeština/Šablona.java:3")[0][1]).toBe("src/čeština/Šablona.java");
+    expect(paths(scanner, "~/opt/lib/Tax.java $HOME/opt/x.java")).toEqual([]);
+    expect(paths(scanner, "Hole 2.6.0 started at 12:30").map((p) => p[1])).toEqual([]);
+    expect(paths(scanner, "Open https://example.com/src/main/Shop.java").every((p) => p[1] !== "/src/main/Shop.java")).toBe(true);
+  });
+
+  it("joins a path the agent wrapped at the right edge", () => {
+    const scanner = new PathScanner(() => COLUMNS);
+    scanner.scan(edgeLine("  - src/main/PublishedCampaignSer"));
+    expect(paths(scanner, "    vice.java:3 (published)")).toEqual([
+      ["vice.java:3", "src/main/PublishedCampaignService.java", true, 3, undefined],
+    ]);
+  });
+
+  it("joins a path wrapped over three lines and after a slash", () => {
+    const three = new PathScanner(() => COLUMNS);
+    three.scan(edgeLine("  - src/main/camp"));
+    three.scan(edgeLine("    aign/service/Publish"));
+    const last = three.scan("    edCampaignService.java");
+    expect(last.find((c) => c.joined)?.path).toBe("src/main/campaign/service/PublishedCampaignService.java");
+
+    const slash = new PathScanner(() => COLUMNS);
+    slash.scan(edgeLine("  - src/main/campaign/"));
+    expect(slash.scan("    PublishedCampaignService.java").find((c) => c.joined)?.path).toBe(
+      "src/main/campaign/PublishedCampaignService.java",
+    );
+  });
+
+  it("does not join a line ending before the edge, and fragments expire", () => {
+    const short = new PathScanner(() => COLUMNS);
+    short.scan("  - src/main/PublishedCampaignSer");
+    expect(short.scan("    vice.java").some((c) => c.joined)).toBe(false);
+
+    const old = new PathScanner(() => COLUMNS);
+    old.scan(edgeLine("  - src/main/PublishedCampaignSer"));
+    old.scan("unrelated");
+    old.scan("unrelated");
+    old.scan("unrelated");
+    expect(old.scan("    vice.java").some((c) => c.joined)).toBe(false);
+
+    const tree = new PathScanner(() => COLUMNS);
+    tree.scan(edgeLine("├── src/main/PublishedCampaignSer"));
+    expect(tree.scan("    vice.java").find((c) => c.joined)?.path).toBe("src/main/PublishedCampaignService.java");
+  });
+
+  it("joins a path wrapped inside a table cell until a rule", () => {
+    const scanner = new PathScanner(() => COLUMNS);
+    scanner.scan(tableRow("1", "2025-01", "a1b2c3d4", "src/main/acme/FunctionSco"));
+    const second = tableRow("", "-15", "e5f", "reBenchmark.java:7");
+    expect(scanner.scan(second).find((c) => c.joined)).toMatchObject({
+      path: "src/main/acme/FunctionScoreBenchmark.java",
+      line: 7,
+    });
+
+    const ruled = new PathScanner(() => COLUMNS);
+    ruled.scan(tableRow("1", "2025-01", "a1b2c3d4", "src/main/acme/FunctionSco"));
+    ruled.scan("  ├─────┼─────────┼──────────┼───────────────────────────┤");
+    expect(ruled.scan(tableRow("", "-15", "e5f", "reBenchmark.java")).some((c) => c.joined)).toBe(false);
+  });
+
+  it("resolves relative paths against the project directory", () => {
+    expect(resolvePath("src/../README.md", "/work/app")).toBe("/work/app/README.md");
+    expect(resolvePath("/opt/x", "/work/app")).toBe("/opt/x");
+  });
+});
+
+describe("image paste", () => {
+  it("names the image by the local time and types its path", async () => {
+    const { pasteName, typedPath, imageOf } = await import("./imagePaste");
+    expect(pasteName(new Date(2026, 9, 27, 10, 15, 3), 1)).toBe("20261027-101503-1");
+    expect(typedPath("/tmp/hole-idea-paste/a.png", true)).toBe("\u001b[200~/tmp/hole-idea-paste/a.png\u001b[201~");
+    expect(typedPath("/tmp/hole-idea-paste/a.png", false)).toBe("/tmp/hole-idea-paste/a.png");
+    const png = new File(["x"], "a.png", { type: "image/png" });
+    const data = {
+      items: [
+        { kind: "string", type: "text/plain", getAsFile: () => null },
+        { kind: "file", type: "image/png", getAsFile: () => png },
+      ],
+    } as unknown as DataTransfer;
+    expect(imageOf(data)).toBe(png);
+    expect(imageOf({ items: [] } as unknown as DataTransfer)).toBeUndefined();
+    expect(imageOf(null)).toBeUndefined();
+  });
+});
