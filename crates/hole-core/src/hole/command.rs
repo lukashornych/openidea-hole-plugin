@@ -301,6 +301,26 @@ fn modify(
     Ok(args)
 }
 
+/// A command line as a shell would need it typed, for the command preview (the process gets the argument
+/// list itself): an argument with a space, a quote or another shell character is put in single quotes.
+pub fn display(program: &str, args: &[String]) -> String {
+    std::iter::once(program)
+        .chain(args.iter().map(String::as_str))
+        .map(|arg| {
+            let plain = !arg.is_empty()
+                && arg
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_./:=@%+,~".contains(c));
+            if plain {
+                arg.to_owned()
+            } else {
+                format!("'{}'", arg.replace('\'', "'\\''"))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Splits the free-text agent arguments the way a shell splits words, without expanding anything:
 ///
 /// - unquoted whitespace separates arguments (a run of it counts once, so a doubled space never makes an
@@ -580,6 +600,21 @@ mod tests {
         assert!(
             !text.contains("secret-value") && text.contains("2 arguments"),
             "{text}"
+        );
+    }
+
+    #[test]
+    fn display_quotes_what_a_shell_would_split() {
+        assert_eq!(
+            display(
+                "hole",
+                &args(&["start", "claude", "/a b", "--", "-p", "it's", ""])
+            ),
+            "hole start claude '/a b' -- -p 'it'\\''s' ''"
+        );
+        assert_eq!(
+            display("hole", &args(&["start", "~/x:rw", "$HOME"])),
+            "hole start ~/x:rw '$HOME'"
         );
     }
 

@@ -96,14 +96,26 @@ impl<R: CliRunner + ?Sized> Hole<'_, R> {
                 reason: "Hole cannot start sandboxes",
             });
         }
+        // Hole gets the path without a shell, so `~` is expanded here
         let typed = config.project_path.trim();
-        let project_directory = ide_project_root.and_then(|root| {
-            if typed.starts_with('~') && home.is_none() {
-                None
-            } else {
-                resolve_project_directory(root, typed, home.unwrap_or_default())
-            }
-        });
+        let mut config = config.clone();
+        if typed == "~" || typed.starts_with("~/") {
+            let Some(home) = home else {
+                return Err(StartRefusal {
+                    title: not_started.into(),
+                    body: format!(
+                        "The project path '{typed}' starts with ~, but the plugin cannot tell your home directory \
+                         (Hole did not say; for example HOLE_SETTINGS_FILE is set). Use an absolute path."
+                    ),
+                    reason: "the home directory is unknown",
+                });
+            };
+            config.project_path = format!("{home}{}", &typed[1..]);
+        }
+        let config = &config;
+        let typed = config.project_path.trim();
+        let project_directory = ide_project_root
+            .and_then(|root| resolve_project_directory(root, typed, home.unwrap_or_default()));
         if capability.supports_resolve()
             && let Some(directory) = &project_directory
             && let Err(e) = self.resolve_settings(&config.agent_spec(), directory)
@@ -265,11 +277,25 @@ mod tests {
             )
             .unwrap();
         assert_eq!(prepared.project_directory, None);
+    }
+
+    #[test]
+    fn a_home_path_is_expanded_or_refused_when_the_home_is_unknown() {
+        let f = Fixture::new();
         let home_path = SandboxConfig {
             project_path: "~/src".into(),
             ..SandboxConfig::default()
         };
-        let prepared = Hole::new(&f.hole.runner())
+        let prepared = f.prepare(&home_path, StartMode::Agent, false).unwrap();
+        assert_eq!(
+            prepared.args[2], "/home/user/src",
+            "Hole gets the path without a shell"
+        );
+        assert_eq!(
+            prepared.project_directory.as_deref(),
+            Some("/home/user/src")
+        );
+        let refusal = Hole::new(&f.hole.runner())
             .prepare_start(
                 &home_path,
                 StartMode::Agent,
@@ -278,18 +304,8 @@ mod tests {
                 None,
                 zero,
             )
-            .unwrap();
-        assert_eq!(prepared.project_directory, None);
-        assert_eq!(
-            prepared.args[2], "~/src",
-            "Hole resolves the typed path itself"
-        );
-        assert!(
-            f.hole
-                .calls()
-                .iter()
-                .all(|c| !c.starts_with("settings resolve"))
-        );
+            .unwrap_err();
+        assert_eq!(refusal.reason, "the home directory is unknown");
     }
 
     #[test]

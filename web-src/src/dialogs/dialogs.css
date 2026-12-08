@@ -1,0 +1,241 @@
+/* The dialog pages: a form, a master–detail list, the popups. */
+.dialog-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  gap: 8px;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form label,
+.detail > label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.form label.check {
+  flex-direction: row;
+  gap: 6px;
+  align-items: center;
+}
+
+input,
+select {
+  font: inherit;
+  color: var(--openidea-fg);
+  background: var(--openidea-bg-input);
+  border: 1px solid var(--openidea-border);
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+
+input.invalid {
+  border-color: var(--openidea-danger);
+}
+
+.error {
+  margin: 0;
+  color: var(--openidea-danger);
+}
+
+.dim {
+  color: var(--openidea-fg-muted);
+}
+
+.row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.row input:not([type="checkbox"]) {
+  flex: 1;
+}
+
+fieldset {
+  border: 1px solid var(--openidea-border);
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+
+fieldset.options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.settings-row {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.preview code {
+  font-family: var(--openidea-font-mono, monospace);
+  overflow-wrap: anywhere;
+}
+
+.buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.buttons .spacer {
+  flex: 1;
+}
+
+.buttons button,
+.toolbar button,
+.form button:not(.link) {
+  font: inherit;
+  border: 1px solid var(--openidea-border);
+  background: var(--openidea-bg-elevated);
+  border-radius: 4px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--openidea-accent);
+  color: var(--openidea-fg-on-accent);
+  border-color: var(--openidea-accent);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.master-detail {
+  display: flex;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+.master {
+  width: 240px;
+  flex: none;
+  overflow: auto;
+  border-right: 1px solid var(--openidea-border);
+  padding-right: 8px;
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.group {
+  margin: 8px 0 2px;
+  color: var(--openidea-fg-muted);
+}
+
+.list-row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: none;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.list-row:hover,
+.list-row:focus,
+.list-row.selected {
+  background: var(--openidea-bg-selected);
+  outline: none;
+}
+
+.list-row.invalid {
+  color: var(--openidea-danger);
+}
+
+.popup {
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+}
+
+.popup .search {
+  margin-bottom: 6px;
+}
+
+.list-row-wrap .list-row {
+  flex: 1;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th {
+  text-align: left;
+  color: var(--openidea-fg-muted);
+  font-weight: normal;
+  border-bottom: 1px solid var(--openidea-border);
+  padding: 2px 6px;
+}
+
+.table td {
+  padding: 2px 6px;
+  overflow-wrap: anywhere;
+}
+
+.table tr.selected td {
+  background: var(--openidea-bg-selected);
+}
+
+.table tbody tr {
+  cursor: default;
+}
+
+.tabs-row {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--openidea-border);
+}
+
+.tabs-row button {
+  border: none;
+  background: none;
+  padding: 4px 10px;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+
+.tabs-row button.selected {
+  border-bottom-color: var(--openidea-accent);
+}
+
+.toolbar {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.dialog.wide {
+  min-width: 480px;
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+}

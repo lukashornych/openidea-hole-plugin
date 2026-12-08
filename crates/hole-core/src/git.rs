@@ -72,6 +72,45 @@ pub fn is_linked(worktrees: &[Worktree], directory: &str) -> bool {
     containing.is_some_and(|i| i > 0)
 }
 
+/// The git checkout a project directory lies in, as the sandbox header labels it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Checkout {
+    /// Not a git repository, git failed or may not run.
+    None,
+    /// The main worktree of the IDE project's repository.
+    Main,
+    /// A linked worktree of the IDE project's repository.
+    Worktree,
+    /// The main worktree of another repository.
+    External,
+    /// A linked worktree of another repository.
+    ExternalWorktree,
+}
+
+/// Decides the checkout of `directory` from the worktrees of its repository and those of the IDE project
+/// root's repository (both as git lists them, physical paths). The repository is the IDE project's when both
+/// lists name the same main worktree, so a project opened through a symlink still counts as its own.
+pub fn checkout(
+    worktrees: &[Worktree],
+    directory: &str,
+    project_worktrees: &[Worktree],
+) -> Checkout {
+    let Some(main) = worktrees.first() else {
+        return Checkout::None;
+    };
+    let linked = is_linked(worktrees, directory);
+    let own = project_worktrees
+        .first()
+        .is_some_and(|w| w.path == main.path);
+    match (own, linked) {
+        (true, false) => Checkout::Main,
+        (true, true) => Checkout::Worktree,
+        (false, false) => Checkout::External,
+        (false, true) => Checkout::ExternalWorktree,
+    }
+}
+
 /// Parses the porcelain format: records separated by blank lines, each starting with `worktree <path>`,
 /// followed by `HEAD <sha>`, `branch <ref>`, `bare`, `detached`, `locked [reason]` and
 /// `prunable [reason]` lines. Unknown lines are ignored.
@@ -195,6 +234,29 @@ mod tests {
             "contained in none of them"
         );
         assert!(!is_linked(&[], "/work/app"));
+    }
+
+    #[test]
+    fn checkout_tells_the_ide_projects_repository_from_others() {
+        let app = parse("worktree /work/app\nHEAD a\n\nworktree /work/app-worktrees/fix\nHEAD b\n");
+        let other = parse("worktree /work/other\nHEAD c\n");
+        assert_eq!(checkout(&app, "/work/app", &app), Checkout::Main);
+        assert_eq!(checkout(&app, "/work/app/module", &app), Checkout::Main);
+        assert_eq!(
+            checkout(&app, "/work/app-worktrees/fix", &app),
+            Checkout::Worktree
+        );
+        assert_eq!(checkout(&app, "/work/app", &other), Checkout::External);
+        assert_eq!(
+            checkout(&app, "/work/app-worktrees/fix", &other),
+            Checkout::ExternalWorktree
+        );
+        assert_eq!(
+            checkout(&app, "/work/app", &[]),
+            Checkout::External,
+            "the IDE project outside git"
+        );
+        assert_eq!(checkout(&[], "/work/app", &app), Checkout::None);
     }
 
     fn git_runner() -> StdCliRunner {

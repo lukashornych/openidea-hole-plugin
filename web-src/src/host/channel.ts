@@ -2,12 +2,25 @@
  * The page's one channel to the IDE: `openidea.postMessage` / `onMessage`. It carries the plugin's own
  * requests to the code (correlated by id, with a timeout) and the host's PTY protocol (`op: "pty-…"`).
  */
-import { type Reply, type Request, parseReply, request } from "../protocol";
+import { type PluginEvent, type Reply, type Request, parseEvent, parseReply, request } from "../protocol";
 
 /** What the IDE injects into the frame as `window.openidea` (the part the page uses). */
 export interface IdeBridge {
   postMessage(text: string): void;
   onMessage(listener: (text: string) => void): unknown;
+}
+
+/** `window.openidea` as the IDE injects it into the plugin's pages (the part the pages use). */
+export interface OpenIdea extends IdeBridge {
+  onThemeChange?(listener: () => void): unknown;
+  /** Only in a dialog's page. */
+  dialog?: { close(): Promise<unknown> };
+}
+
+declare global {
+  interface Window {
+    openidea?: OpenIdea;
+  }
 }
 
 /** A host message of the PTY protocol (`op` starts with `pty-`). */
@@ -20,6 +33,38 @@ export const REQUEST_TIMEOUT_MS = {
   // the code runs `hole version` and `hole settings resolve` inside a 60 s task
   prepareStart: 70_000,
   notify: 10_000,
+  checkout: 15_000,
+  settingsFile: 15_000,
+  // `hole settings create` and `get` inside a task
+  createSettingsFile: 70_000,
+  openFile: 15_000,
+  copy: 10_000,
+  projectRoot: 10_000,
+  // the IDE's folder chooser waits for the user
+  startInPickedFolder: 3_600_000,
+  worktrees: 15_000,
+  formChecks: 15_000,
+  preview: 10_000,
+  // the IDE's folder chooser waits for the user
+  pickDirectory: 3_600_000,
+  isDirectory: 10_000,
+  favourites: 10_000,
+  saveFavourites: 10_000,
+  recentFolders: 10_000,
+  saveRecentFolders: 10_000,
+  openDialog: 10_000,
+  dialogState: 10_000,
+  // queued behind the form checks of a dialog
+  startSandbox: 30_000,
+  // a gateway apply and `list-blocked` run inside a 60 s task
+  modify: 70_000,
+  networkFiles: 70_000,
+  editEntries: 70_000,
+  libraryFiles: 70_000,
+  editLibrary: 70_000,
+  offerRestartOnClose: 10_000,
+  pageState: 10_000,
+  savePageState: 10_000,
 } as const satisfies Record<Request["type"], number>;
 
 /** A request that ended without a reply of the code. */
@@ -31,10 +76,21 @@ interface Pending {
   timer: ReturnType<typeof setTimeout>;
 }
 
+/** A random token for this page: request ids carry it, so a reply meant for a page in another IDE window
+ * (the code's messages reach every window's page of a view) is never taken for one of this page's. */
+function randomToken(): string {
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export class Channel {
+  /** This page's token (see {@link randomToken}). */
+  readonly token = randomToken();
   private nextId = 1;
   private readonly pending = new Map<string, Pending>();
   private readonly ptyListeners: ((message: PtyMessage) => void)[] = [];
+  private readonly eventListeners: ((event: PluginEvent) => void)[] = [];
 
   constructor(private readonly bridge: IdeBridge) {
     bridge.onMessage((text) => this.receive(text));
@@ -42,7 +98,7 @@ export class Channel {
 
   /** Sends a request and resolves with the code's reply (`ok` true or false); rejects on a timeout. */
   request<T>(body: Request): Promise<Reply<T>> {
-    const id = String(this.nextId++);
+    const id = `${this.token}-${this.nextId++}`;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
@@ -62,6 +118,11 @@ export class Channel {
     this.ptyListeners.push(listener);
   }
 
+  /** Listens to the events the code sends (e.g. a dialog asking the tool window to start a sandbox). */
+  onEvent(listener: (event: PluginEvent) => void): void {
+    this.eventListeners.push(listener);
+  }
+
   private receive(text: string): void {
     let value: unknown;
     try {
@@ -77,6 +138,11 @@ export class Channel {
         clearTimeout(pending.timer);
         pending.resolve(reply);
       }
+      return;
+    }
+    const event = parseEvent(value);
+    if (event) {
+      for (const listener of this.eventListeners) listener(event);
       return;
     }
     const message = value as Record<string, unknown>;

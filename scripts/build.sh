@@ -32,8 +32,8 @@ fi
 echo "building the page (web-src/ -> web/)"
 pnpm -C web-src install --frozen-lockfile --silent
 pnpm -C web-src run build
-if grep -Eq '(src|href)="/' web/index.html; then
-  echo "FAIL: web/index.html loads files by absolute URL; build it with relative paths (Vite: base: \"./\")" >&2
+if grep -Eq '(src|href)="/' web/*.html; then
+  echo "FAIL: a page in web/ loads files by absolute URL; build it with relative paths (Vite: base: \"./\")" >&2
   exit 1
 fi
 

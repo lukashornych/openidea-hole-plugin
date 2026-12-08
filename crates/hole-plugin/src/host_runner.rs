@@ -36,10 +36,11 @@ impl HostCliRunner {
 }
 
 impl CliRunner for HostCliRunner {
-    fn run(
+    fn run_with_env(
         &self,
         program: &str,
         args: &[String],
+        env: &[(String, String)],
         timeout: Duration,
     ) -> Result<CliResult, CliError> {
         let command = command_of(program, args);
@@ -52,17 +53,24 @@ impl CliRunner for HostCliRunner {
                 command,
             ));
         }
-        let child = host::start_stream(&Command::new(program).args(args.iter()), None, None)
-            .map_err(|e| {
-                let kind = match e {
-                    // the grant is missing, or it names no executable (the program is not installed)
-                    Error::Denied(_) | Error::NotFound(_) | Error::Failed(_) => {
-                        CliErrorKind::NotRunnable
-                    }
-                    _ => CliErrorKind::Io,
-                };
-                CliError::new(kind, e.to_string(), command.clone())
-            })?;
+        let child = host::start_stream(
+            &env.iter().fold(
+                Command::new(program).args(args.iter()),
+                |command, (name, value)| command.env(name, value),
+            ),
+            None,
+            None,
+        )
+        .map_err(|e| {
+            let kind = match e {
+                // the grant is missing, or it names no executable (the program is not installed)
+                Error::Denied(_) | Error::NotFound(_) | Error::Failed(_) => {
+                    CliErrorKind::NotRunnable
+                }
+                _ => CliErrorKind::Io,
+            };
+            CliError::new(kind, e.to_string(), command.clone())
+        })?;
         let _ = child.close_stdin();
         let mut stdout = String::new();
         let mut stderr = String::new();

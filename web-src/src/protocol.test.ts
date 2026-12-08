@@ -2,7 +2,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  type CheckoutReply,
   type InstanceInfo,
+  type OpenFileReply,
+  type SettingsFileReply,
   type ListReply,
   type PrepareStartReply,
   type ProbeReply,
@@ -51,6 +54,18 @@ describe("protocol", () => {
     expect(reply.instanceId).toBe("r8tq2c");
     expect(reply.args.at(-1)).toBe("opus");
     expect(reply.projectDirectory).toBe("/home/user/demo");
+  });
+
+  it("builds and reads the header's requests", () => {
+    expect(request("6", { type: "settingsFile", scope: "project", projectDirectory: "/home/user/demo" })).toEqual(
+      fixture("settings-file-request.json"),
+    );
+    expect((parseReply(fixture("settings-file-reply.json")) as unknown as SettingsFileReply).file).toEqual({
+      path: "/home/user/demo/.hole/settings.json",
+      exists: false,
+    });
+    expect((parseReply(fixture("checkout-reply.json")) as unknown as CheckoutReply).checkout).toBe("externalWorktree");
+    expect((parseReply(fixture("open-file-reply.json")) as unknown as OpenFileReply).opened).toBe("copied");
   });
 
   it("reads the probe reply", () => {

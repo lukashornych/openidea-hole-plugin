@@ -10,13 +10,30 @@ use std::time::Duration;
 
 /// Runs a program to its end and captures its output.
 pub trait CliRunner {
-    /// Runs `program` with `args`, passed as they are (no shell), and waits at most `timeout`.
+    /// Runs `program` with `args`, passed as they are (no shell), with `env` added to the environment it
+    /// inherits, and waits at most `timeout`. A variable the environment has already makes the call fail
+    /// ([`CliErrorKind::NotRunnable`]): the host only adds variables, it never replaces one.
     ///
     /// Returns the result whatever the exit code; fails only when the program could not run, did not
     /// finish in time or its output could not be read. Implementations never put the environment into
     /// the error.
-    fn run(&self, program: &str, args: &[String], timeout: Duration)
-    -> Result<CliResult, CliError>;
+    fn run_with_env(
+        &self,
+        program: &str,
+        args: &[String],
+        env: &[(String, String)],
+        timeout: Duration,
+    ) -> Result<CliResult, CliError>;
+
+    /// [`run_with_env`](Self::run_with_env) without added variables.
+    fn run(
+        &self,
+        program: &str,
+        args: &[String],
+        timeout: Duration,
+    ) -> Result<CliResult, CliError> {
+        self.run_with_env(program, args, &[], timeout)
+    }
 }
 
 /// The outcome of a finished program.

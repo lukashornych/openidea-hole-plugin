@@ -63,7 +63,115 @@ export type Request =
   | { type: "probe" }
   | { type: "list"; instanceId?: string }
   | { type: "prepareStart"; config: SandboxConfig; mode: StartMode; restart: boolean }
-  | { type: "notify"; level: Level; title: string; body: string };
+  | { type: "notify"; level: Level; title: string; body: string }
+  | { type: "checkout"; directory: string }
+  | { type: "settingsFile"; scope: Scope; projectDirectory: string }
+  | { type: "createSettingsFile"; scope: Scope; projectDirectory: string }
+  | { type: "openFile"; path: string }
+  | { type: "copy"; text: string }
+  | { type: "worktrees" }
+  | { type: "formChecks"; config: SandboxConfig }
+  | { type: "preview"; config: SandboxConfig }
+  | { type: "pickDirectory"; title: string; initial?: string }
+  | { type: "isDirectory"; path: string }
+  | { type: "favourites" }
+  | { type: "saveFavourites"; project: unknown; global: unknown }
+  | { type: "recentFolders" }
+  | { type: "saveRecentFolders"; folders: unknown }
+  | { type: "openDialog"; dialog: DialogId; state?: unknown }
+  | { type: "dialogState"; dialog: DialogId }
+  | { type: "startSandbox"; config: SandboxConfig; mode: StartMode; origin?: string }
+  | { type: "startInPickedFolder"; title: string; config: SandboxConfig; mode: StartMode; origin?: string }
+  | { type: "projectRoot" }
+  | {
+      type: "modify";
+      operation: "list" | "listBlocked" | "add" | "remove";
+      projectDirectory: string;
+      instanceId: string;
+      setting: NetworkSetting;
+      values?: string[];
+    }
+  | { type: "networkFiles"; projectDirectory: string; setting: NetworkSetting; agentSpec?: string }
+  | { type: "editEntries"; scope: Scope; projectDirectory: string; setting: NetworkSetting; values: string[]; remove: boolean }
+  | { type: "libraryFiles"; projectDirectory: string; agentSpec?: string }
+  | {
+      type: "editLibrary";
+      scope: Scope;
+      projectDirectory: string;
+      edit: "add" | "change" | "remove";
+      hostPath: string;
+      mountPath?: string;
+      readWrite?: boolean;
+    }
+  | { type: "offerRestartOnClose"; dialog: DialogId; instanceId: string | null }
+  | { type: "pageState"; key: string }
+  | { type: "savePageState"; key: string; value: unknown };
+
+/** The plugin's dialogs (`[[contributes.dialogs]]`). */
+export type DialogId = "new-sandbox" | "edit-favourites" | "favourites" | "locations" | "network" | "libraries";
+
+export interface WorktreesReply {
+  projectRoot: string | null;
+  worktrees: Worktree[];
+}
+
+export interface PreviewReply {
+  start: string;
+  debug: string;
+}
+
+/** An event of the code to a page. */
+export type PluginEvent =
+  | { hole: 1; kind: "event"; type: "favouritesChanged" }
+  | { hole: 1; kind: "event"; type: "startSandbox"; config: SandboxConfig; mode: StartMode; origin?: string | null }
+  | { hole: 1; kind: "event"; type: "offerRestart"; instanceId: string };
+
+/** Narrows a message from the code to a plugin event; null for anything else. */
+export function parseEvent(value: unknown): PluginEvent | null {
+  if (typeof value !== "object" || value === null) return null;
+  const m = value as Record<string, unknown>;
+  if (m.hole !== PROTOCOL_VERSION || m.kind !== "event") return null;
+  if (m.type === "favouritesChanged") return m as PluginEvent;
+  if (m.type === "offerRestart" && typeof m.instanceId === "string") return m as PluginEvent;
+  if (m.type === "startSandbox" && typeof m.config === "object" && m.config !== null && (m.mode === "agent" || m.mode === "debug")) {
+    return m as PluginEvent;
+  }
+  return null;
+}
+
+export type Scope = "global" | "project";
+
+/** One entry of `git worktree list --porcelain` (`Worktree` in `hole-core`). */
+export interface Worktree {
+  path: string;
+  head: string | null;
+  branch: string | null;
+  bare: boolean;
+  detached: boolean;
+  locked: boolean;
+  prunable: boolean;
+}
+
+/** The git checkout a project directory lies in. */
+export type Checkout = "none" | "main" | "worktree" | "external" | "externalWorktree";
+
+export interface CheckoutReply {
+  checkout: Checkout;
+}
+
+export interface SettingsFile {
+  path: string;
+  exists: boolean;
+}
+
+/** A failure has been shown to the user by the code. */
+export interface SettingsFileReply {
+  file: SettingsFile;
+}
+
+export interface OpenFileReply {
+  opened: "editor" | "external" | "copied" | "no";
+}
 
 export type RequestMessage = Request & { hole: 1; kind: "request"; id: string };
 
@@ -110,6 +218,64 @@ export interface InstanceInfo {
 
 export interface ProbeReply {
   capability: HoleCapability;
+}
+
+/** One effective entry of a network setting (`hole modify … list`). */
+export interface NetworkEntry {
+  entry: string;
+  /** `settings`, `agent:<name>` or `runtime`. */
+  source: string;
+}
+
+/** A name the gateway refused (`hole modify … list-blocked`). */
+export interface BlockedName {
+  name: string;
+  count: number;
+  firstSeen: string | null;
+  lastSeen: string | null;
+}
+
+export type NetworkSetting = "network.allow" | "network.hostGatewayDomains";
+
+export interface ModifyReply {
+  entries?: NetworkEntry[];
+  blocked?: BlockedName[];
+  /** Hole's failure: `invalid`, `notRunning`, `olderHole`, `applyFailed`, `other`. */
+  failure?: { failure: string; message: string };
+}
+
+/** A settings file as the Network and Libraries dialogs see it. */
+export interface FileState {
+  path: string | null;
+  exists: boolean;
+  /** Why it counts as empty; null when it was read. */
+  problem: string | null;
+  /** Why the plugin may not write it; null when it may. */
+  notWritable: string | null;
+}
+
+export interface NetworkFiles {
+  global: FileState;
+  project: FileState;
+  globalEntries: string[];
+  projectEntries: string[];
+  profileEntries: string[];
+}
+
+export interface SettingsLibrary {
+  hostPath: string;
+  mountPath: string;
+  readWrite: boolean;
+  valid: boolean;
+  origin: "global" | "project" | "projectOverridesGlobal";
+}
+
+export interface LibraryFiles {
+  global: FileState;
+  project: FileState;
+  merged: SettingsLibrary[];
+  profile: { hostPath: string; mountPath: string; readWrite: boolean }[];
+  home: string | null;
 }
 
 export interface ListReply {

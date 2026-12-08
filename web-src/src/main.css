@@ -207,3 +207,114 @@ button.link:disabled {
   border-radius: 4px;
   padding: 4px 12px;
 }
+
+.header .project {
+  font-weight: 600;
+}
+
+.skeleton {
+  display: inline-block;
+  width: 120px;
+  height: 0.9em;
+  border-radius: 3px;
+  background: var(--openidea-bg-hover);
+}
+
+.pill {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid var(--openidea-border);
+  font-size: 0.9em;
+  background: none;
+}
+
+button.pill {
+  cursor: pointer;
+}
+
+.pill.warning b {
+  color: var(--openidea-warning);
+}
+
+.pill.danger b {
+  color: var(--openidea-danger);
+}
+
+.pill.debug {
+  color: var(--openidea-warning);
+}
+
+.staged-mark {
+  color: var(--openidea-warning);
+}
+
+.header .toolbar button {
+  border: 1px solid transparent;
+  background: none;
+  border-radius: 4px;
+  padding: 0 6px;
+  cursor: pointer;
+}
+
+.header .toolbar button:hover:not(:disabled) {
+  background: var(--openidea-bg-hover);
+}
+
+.header .toolbar button:disabled {
+  color: var(--openidea-fg-muted);
+  cursor: default;
+}
+
+.popup-anchor {
+  position: relative;
+}
+
+.menu {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 260px;
+  padding: 4px 0;
+  background: var(--openidea-bg-elevated);
+  border: 1px solid var(--openidea-border);
+  border-radius: 6px;
+}
+
+.menu-title {
+  padding: 4px 12px;
+  color: var(--openidea-fg-muted);
+}
+
+.menu button {
+  text-align: left;
+  border: none;
+  background: none;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+.menu button:hover {
+  background: var(--openidea-bg-hover);
+}
+
+.dialog-title {
+  font-weight: 600;
+}
+
+.hint {
+  color: var(--openidea-fg-muted);
+}
+
+.instance-id {
+  font-family: var(--openidea-font-mono, monospace);
+  background: var(--openidea-bg-input);
+  color: var(--openidea-fg);
+  border: 1px solid var(--openidea-border);
+  width: 8ch;
+}

@@ -14,6 +14,15 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2022",
     sourcemap: false,
+    // the tool window and one page per dialog (`[[contributes.dialogs]]`)
+    rollupOptions: {
+      input: Object.fromEntries(
+        ["index", "new-sandbox", "edit-favourites", "favourites", "locations", "network", "libraries"].map((page) => [
+          page,
+          path.resolve(import.meta.dirname, `${page}.html`),
+        ]),
+      ),
+    },
   },
   test: {
     environment: "jsdom",

@@ -99,9 +99,9 @@ The empty state follows saved favourites at once.
 > **OpenIDEA:** "at once" holds in the window where the favourites were saved. The Hole tool windows of other IDE
 > windows reload the favourites when they become visible or get the focus.
 >
-> *Until the New Sandbox dialog and the favourites are implemented,* *New Sandbox…* and `+` start `claude` in the
-> project root (Shift+click: in a debug shell), and the empty state shows no favourites and no *Edit Favourites…*;
-> when Hole cannot start, the reason follows *New Sandbox…*, which is then disabled.
+> Without favourites, when Hole cannot start, the reason is shown above *Edit Favourites…*. *Hole: New Sandbox…* and
+> *Hole: Start Favourite…* are commands of the IDE (Search Everywhere, Keymap); they bring the tool window to the
+> front and open the dialog or the favourites popup.
 
 ### Starting a favourite
 
@@ -207,6 +207,11 @@ relative `HOLE_SETTINGS_FILE`) end in a balloon with Hole's message. A worktree 
 > **OpenIDEA:** only a file inside the IDE project opens in an IDE editor; the global file and a project file
 > outside the IDE project open in the system editor (see [Opening files](#opening-files)).
 
+> **OpenIDEA:** the question to create a missing file, like every question shown while sandboxes run, is drawn in the
+> tool window itself (an IDE prompt would hold up the plugin, the poll of every sandbox included). The information
+> dialog's **Copy** needs the optional `clipboard` permission; without it the dialog says *Copying is not permitted.*
+> and the ID can still be selected in its field. *Network…* and *Libraries…* appear with their dialogs.
+
 The instance ID (in the information dialog) is known from the start (the plugin chooses it). The header fields (the
 project first) are rendered lazily, with skeleton placeholders until Hole reports the instance. While a restart
 prepares the new start, the header shows *Restarting for N s*.
@@ -249,7 +254,10 @@ for what a restart does.
 
 > **OpenIDEA:** a **modal** dialog instead of a non-modal window (plugins have no non-modal windows); so there is no
 > "one window per sandbox, brought to the front again". The dialog's title bar reads *Network*; the page heads its
-> content with the sandbox.
+> content with the sandbox. It does not close by itself when the sandbox restarts, stops or its tab closes (the
+> plugin cannot close a dialog): its actions then fail with *The sandbox is not running or still starting*. The
+> restart offered on close is asked in the tool window, after the dialog has closed. The entries removed from the
+> settings files are remembered per instance in the plugin's storage.
 
 1. **Allowed** (`network.allow`): table *Entry* | *Source* (`settings`, `agent:<name>`, `runtime`) | *Saved in*
    (`global`, `project`, `global, project` or empty) with **Add…**, **Remove** and **Refresh** (see
@@ -347,7 +355,9 @@ sandbox, so every change applies on the next start). It closes when the sandbox 
 closes, but it **stays open when the sandbox exits with an error**, so a library can be fixed before it is started
 again.
 
-> **OpenIDEA:** a **modal** dialog instead of a non-modal window, like [Runtime network](#runtime-network).
+> **OpenIDEA:** a **modal** dialog instead of a non-modal window, like [Runtime network](#runtime-network). It
+> stays open when the sandbox restarts or its tab closes. The snapshot of the files is kept per instance in the
+> plugin's storage.
 
 The table *Host path* | *Mount path* | *Access* (`read-only` / `read-write`) | *Source* lists:
 
@@ -616,6 +626,9 @@ copied to the clipboard and a balloon says *Copied the path of <file>; open it i
 > **OpenIDEA:** a new section. The IDE opens only project files in its editors, and `host::open_url` takes only
 > `http(s)` URLs, so files outside the project go to the system editor. A permission for a program that does not
 > exist (e.g. `process:xdg-open` on macOS) is shown as granted, so the plugin treats a failed run as the fallback case.
+> `xdg-open` is tried before `open -t` (on Linux `open` may be another program). Without the `clipboard` permission
+> either, a balloon says *<file> is outside the project; the plugin may neither open it in the system editor nor copy
+> its path.*
 
 ### New Sandbox dialog
 
@@ -650,7 +663,13 @@ Form fields:
   updated live. The arguments of [session tracking](#agent-sessions) (the hook folder, `--settings`, `-c hooks…`,
   `--resume`) are not shown: whether a sandbox gets them is decided at start.
 
-> **OpenIDEA:** the dialog is a modal plugin dialog (a web page); *Browse…* uses the IDE's folder chooser.
+> **OpenIDEA:** the dialog is a modal plugin dialog (a web page); *Browse…* uses the IDE's folder chooser. The
+> agent, profile and project path are text fields with suggestions. Profile suggestions come only from the settings
+> files the plugin may read (inside the IDE project, or the global file with the optional `fs.read:~/.hole`
+> permission). A project path or library outside what the plugin may read is not checked here (*Directory does not
+> exist.* appears only for paths it can see); Hole reports a missing one at start. `~` and `~/…` are expanded at the
+> start with the home directory Hole reports; when the plugin cannot learn it (`HOLE_SETTINGS_FILE` set in the
+> environment), such a start is refused with a notification.
 
 Buttons:
 

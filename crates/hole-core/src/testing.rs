@@ -110,13 +110,25 @@ impl StdCliRunner {
 }
 
 impl CliRunner for StdCliRunner {
-    fn run(
+    fn run_with_env(
         &self,
         program: &str,
         args: &[String],
+        env: &[(String, String)],
         timeout: Duration,
     ) -> Result<CliResult, CliError> {
         let command = command_of(program, args);
+        // like the host: variables are only added, never replaced
+        if let Some((name, _)) = env
+            .iter()
+            .find(|(name, _)| self.environment.contains_key(name))
+        {
+            return Err(CliError::new(
+                CliErrorKind::NotRunnable,
+                format!("environment variable {name:?} already exists"),
+                command,
+            ));
+        }
         let executable = self
             .programs
             .get(program)
@@ -126,6 +138,7 @@ impl CliRunner for StdCliRunner {
                 .args(args)
                 .env_clear()
                 .envs(&self.environment)
+                .envs(env.iter().map(|(k, v)| (k, v)))
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())

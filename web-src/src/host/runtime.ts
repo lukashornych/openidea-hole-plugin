@@ -1,12 +1,14 @@
 /** Wires the tool window page: the channel to the IDE, the PTY client, the poller and the session manager. */
-import type { HoleCapability, InstanceInfo, ListReply, PrepareStartReply, ProbeReply } from "../protocol";
+import type { CheckoutReply, HoleCapability, InstanceInfo, ListReply, PrepareStartReply, ProbeReply } from "../protocol";
 import { SessionManager, type StartServices, type Terminals } from "../session/manager";
 import { MetadataPoller } from "../session/poller";
 import { PtyClient } from "../terminal/ptyClient";
 import { Channel, type IdeBridge } from "./channel";
+import { PluginClient } from "./client";
 
 export interface Runtime {
   channel: Channel;
+  client: PluginClient;
   manager: SessionManager;
   /** Asks the code for Hole's capability; undefined when the code did not answer. */
   probe(): Promise<HoleCapability | undefined>;
@@ -14,6 +16,7 @@ export interface Runtime {
 
 export function createRuntime(bridge: IdeBridge, terminals: Terminals): Runtime {
   const channel = new Channel(bridge);
+  const client = new PluginClient(channel);
   const pty = new PtyClient(channel);
   const poller = new MetadataPoller(async () => {
     const reply = await channel.request<ListReply>({ type: "list" });
@@ -31,13 +34,16 @@ export function createRuntime(bridge: IdeBridge, terminals: Terminals): Runtime 
         return null;
       }
     },
-    notify(level, title, body) {
-      channel.request({ type: "notify", level, title, body }).catch((e) => console.error(e));
+    notify: (level, title, body) => client.notify(level, title, body),
+    async checkout(directory) {
+      const reply = await channel.request<CheckoutReply>({ type: "checkout", directory });
+      return reply.ok ? reply.checkout : "none";
     },
   };
   const manager = new SessionManager(services, pty, poller, terminals);
   return {
     channel,
+    client,
     manager,
     async probe() {
       try {

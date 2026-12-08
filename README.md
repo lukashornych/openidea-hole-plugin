@@ -3,8 +3,9 @@
 Start, manage and switch between [Hole](https://github.com/lukashornych/hole) sandboxes directly from
 [OpenIDEA](https://github.com/l0ng-ai/openidea).
 
-> **Status: in development.** The *Hole* tool window starts sandboxes in terminal tabs (for now always `claude` in
-> the project root: the New Sandbox dialog comes later), restarts and closes them; the other features below arrive
+> **Status: in development.** The *Hole* tool window starts sandboxes in terminal tabs from the New Sandbox dialog
+> and from favourites, with a header for the project, the network and Docker-in-Docker and the settings files, and
+> the Network and Libraries dialogs; the other features below arrive
 > milestone by milestone. A [plugin for JetBrains IDEs](https://github.com/lukashornych/jetbrains-ide-hole-plugin)
 > with the same behaviour exists already.
 
@@ -38,6 +39,12 @@ OpenIDEA asks you to grant each capability at installation. Optional ones can be
 |---|---|---|
 | Run `hole` (`process:hole`) | yes | Runs Hole: `hole start` in the tool window's terminals and `hole list`, `hole settings`, `hole modify` and `hole version` to show and change the sandboxes. Without it the plugin cannot do anything. |
 | Read the project (`project.read`) | yes | Reads the project's root folder: a sandbox starts there, and its Hole settings are checked for that folder before the start. |
+| Open files (`process:xdg-open` on Linux, `process:open` on macOS) | no | Opens Hole's settings files outside the project, and files named in a sandbox's output, in the system editor. Without it the path is copied to the clipboard. |
+| Clipboard (`clipboard`) | no | Copies the instance ID, text a sandbox copies (OSC 52), and the path of a file it cannot open. |
+| Storage (`storage`) | yes | Keeps the favourites, the recent external folders a favourite started in, and the answers to the plugin's questions. |
+| Read `~/.hole` (`fs.read:~/.hole`) | no | Reads Hole's global settings file for the profile names the New Sandbox dialog suggests and for the Network and Libraries dialogs. |
+| Write `~/.hole` (`fs.write:~/.hole`) | no | Saves network entries and libraries you add or remove in the Network and Libraries dialogs to Hole's global settings file. |
+| Write the project (`project.write`) | no | Saves network entries and libraries to the project's Hole settings file. |
 | Run `git` (`process:git`) | no | Lists the git worktrees of the project for the tool window's project label and for choosing where a favourite starts. Without it the project folder name is shown and no worktrees are offered. |
 
 More capabilities are listed here, with the reason, when the feature that needs them is added.

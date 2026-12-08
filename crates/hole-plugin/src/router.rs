@@ -12,11 +12,22 @@ use hole_core::hole::instance_id;
 use openidea_plugin::host;
 use openidea_plugin::{LogLevel, NotificationLevel};
 
+use hole_core::git::{self, Checkout};
+use hole_core::hole::settings::{Scope, SettingsFile, SettingsFileOutcome};
+
 use crate::host_runner::{CALL_BUDGET, TASK_BUDGET};
 use crate::protocol::{
-    Empty, Incoming, Level, ListReply, PrepareStartReply, ProbeReply, Request, RequestMessage,
-    error_reply, parse_incoming, reply,
+    CheckoutReply, Empty, Incoming, Level, ListReply, OpenFileReply, PrepareStartReply, ProbeReply,
+    Request, RequestMessage, SettingsFileReply, error_reply, parse_incoming, reply,
 };
+use crate::protocol::{
+    DirectoryReply, FavouritesReply, FoldersReply, PathReply, RootReply, StateReply,
+    WorktreesReply, event,
+};
+use crate::protocol::{LibraryEditKind, ModifyOperation, ModifyReply};
+use crate::settings_files::{self, LibraryEdit};
+use crate::{DIALOGS, VIEW, files, forms, hostfs, store};
+use serde_json::Value;
 
 /// The reply to a message of a page, or `None` when it is not a plugin request (or one without an id,
 /// which cannot be answered). `runner(budget)` makes a runner for a call of that budget.
@@ -81,13 +92,21 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
                 },
                 false,
             );
-            let root = host::invoking_project().and_then(|project| project.root().ok());
-            let prepared = Hole::new(&runner(TASK_BUDGET)).prepare_start(
+            let root = project_root();
+            let runner = runner(TASK_BUDGET);
+            let hole = Hole::new(&runner);
+            // `~` needs the home directory, which only Hole can tell the component
+            let home = if config.project_path.trim().starts_with('~') {
+                hole.home()
+            } else {
+                None
+            };
+            let prepared = hole.prepare_start(
                 &config,
                 mode,
                 restart,
                 root.as_deref(),
-                None,
+                home.as_deref(),
                 random_below,
             );
             match prepared {
@@ -110,6 +129,343 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
                 }
             }
         }
+        Request::Checkout { directory } => {
+            let runner = runner(CALL_BUDGET);
+            let checkout = match git::list(&runner, &directory) {
+                Ok(worktrees) => {
+                    // git prints physical paths: the root's repository is asked, not compared by path
+                    let own = project_root()
+                        .and_then(|root| git::list(&runner, &root).ok())
+                        .unwrap_or_default();
+                    git::checkout(&worktrees, &directory, &own)
+                }
+                // outside git, git missing or not permitted: the folder name is shown
+                Err(_) => Checkout::None,
+            };
+            reply(&id, &CheckoutReply { checkout })
+        }
+        Request::SettingsFile {
+            scope,
+            project_directory,
+        } => match Hole::new(&runner(CALL_BUDGET)).settings_file(scope, &project_directory) {
+            Ok(file) => reply(&id, &SettingsFileReply { file }),
+            Err(message) => settings_failed(&id, scope, &message),
+        },
+        Request::CreateSettingsFile {
+            scope,
+            project_directory,
+        } => {
+            let _task = host::begin_task("Creating Hole settings file", false);
+            match Hole::new(&runner(TASK_BUDGET)).create_settings_file(scope, &project_directory) {
+                SettingsFileOutcome::Created { path } | SettingsFileOutcome::Exists { path } => {
+                    reply(
+                        &id,
+                        &SettingsFileReply {
+                            file: SettingsFile { path, exists: true },
+                        },
+                    )
+                }
+                SettingsFileOutcome::Failed { message, .. } => {
+                    settings_failed(&id, scope, &message)
+                }
+                SettingsFileOutcome::Cancelled { .. } => error_reply(&id, "cancelled"),
+            }
+        }
+        Request::OpenFile { path } => {
+            let opened = files::open(&runner(CALL_BUDGET), &path, project_root().as_deref());
+            reply(&id, &OpenFileReply { opened })
+        }
+        Request::Copy { text } => match host::copy_to_clipboard(&text) {
+            Ok(()) => reply(&id, &Empty {}),
+            Err(e) => error_reply(&id, &e.to_string()),
+        },
+        Request::Worktrees => {
+            let project_root = project_root();
+            let worktrees = project_root
+                .as_deref()
+                .and_then(|root| git::list(&runner(CALL_BUDGET), root).ok())
+                .unwrap_or_default();
+            reply(
+                &id,
+                &WorktreesReply {
+                    project_root,
+                    worktrees,
+                },
+            )
+        }
+        Request::FormChecks { config } => reply(
+            &id,
+            &forms::checks(&runner(CALL_BUDGET), &config, project_root().as_deref()),
+        ),
+        Request::Preview { config } => reply(&id, &forms::preview(&config)),
+        Request::PickDirectory { title, initial } => {
+            match host::pick_directory(&title, initial.as_deref()) {
+                Ok(path) => reply(&id, &PathReply { path }),
+                Err(e) => error_reply(&id, &e.to_string()),
+            }
+        }
+        Request::IsDirectory { path } => {
+            let directory = hostfs::stat(&path, project_root().as_deref()).is_directory();
+            reply(&id, &DirectoryReply { directory })
+        }
+        Request::Favourites => {
+            let project = project_root()
+                .map(|root| store::get(&store::project_favourites(&root)))
+                .unwrap_or(Value::Null);
+            let global = store::get(store::GLOBAL_FAVOURITES);
+            reply(&id, &FavouritesReply { project, global })
+        }
+        Request::SaveFavourites { project, global } => {
+            let saved = match project_root() {
+                Some(root) => store::set(&store::project_favourites(&root), &project),
+                None if project.as_array().is_none_or(Vec::is_empty) => Ok(()),
+                None => Err(openidea_plugin::Error::Invalid(
+                    "project favourites need a project".into(),
+                )),
+            }
+            .and_then(|()| store::set(store::GLOBAL_FAVOURITES, &global));
+            match saved {
+                Ok(()) => {
+                    // the tool window of this window follows at once; others reload when shown
+                    let _ = host::post_view_message(VIEW, &event("favouritesChanged", &Empty {}));
+                    reply(&id, &Empty {})
+                }
+                Err(e) => error_reply(&id, &e.to_string()),
+            }
+        }
+        Request::RecentFolders => reply(
+            &id,
+            &FoldersReply {
+                folders: store::get(store::RECENT_FOLDERS),
+            },
+        ),
+        Request::SaveRecentFolders { folders } => match store::set(store::RECENT_FOLDERS, &folders)
+        {
+            Ok(()) => reply(&id, &Empty {}),
+            Err(e) => error_reply(&id, &e.to_string()),
+        },
+        Request::OpenDialog { dialog, state } => {
+            if !DIALOGS.contains(&dialog.as_str()) {
+                return error_reply(&id, &format!("Unknown dialog '{dialog}'"));
+            }
+            let opened = store::set(&store::dialog_state(&dialog), &state)
+                .and_then(|()| host::reveal_view(&dialog));
+            match opened {
+                Ok(()) => reply(&id, &Empty {}),
+                Err(e) => error_reply(&id, &e.to_string()),
+            }
+        }
+        Request::DialogState { dialog } => {
+            if !DIALOGS.contains(&dialog.as_str()) {
+                return error_reply(&id, &format!("Unknown dialog '{dialog}'"));
+            }
+            reply(
+                &id,
+                &StateReply {
+                    state: store::get(&store::dialog_state(&dialog)),
+                },
+            )
+        }
+        Request::StartSandbox {
+            config,
+            mode,
+            origin,
+        } => match post_start(config, mode, origin) {
+            Ok(()) => reply(&id, &Empty {}),
+            Err(e) => error_reply(&id, &e.to_string()),
+        },
+        Request::StartInPickedFolder {
+            title,
+            mut config,
+            mode,
+            origin,
+        } => {
+            let path = match host::pick_directory(&title, None) {
+                Ok(Some(path)) => path,
+                Ok(None) => return reply(&id, &PathReply { path: None }),
+                Err(e) => return error_reply(&id, &e.to_string()),
+            };
+            let folders = store::added_folder(&store::get(store::RECENT_FOLDERS), &path);
+            let _ = store::set(store::RECENT_FOLDERS, &folders);
+            config.project_path = path.clone();
+            match post_start(config, mode, origin) {
+                Ok(()) => reply(&id, &PathReply { path: Some(path) }),
+                Err(e) => error_reply(&id, &e.to_string()),
+            }
+        }
+        Request::ProjectRoot => reply(
+            &id,
+            &RootReply {
+                project_root: project_root(),
+            },
+        ),
+        Request::Modify {
+            operation,
+            project_directory,
+            instance_id,
+            setting,
+            values,
+        } => {
+            // a gateway apply takes seconds, `list-blocked` reads the whole gateway log
+            let _task = host::begin_task("Hole network", false);
+            let runner = runner(TASK_BUDGET);
+            let hole = Hole::new(&runner);
+            let mut answer = ModifyReply::default();
+            let result = match operation {
+                ModifyOperation::List => hole
+                    .modify_list(&project_directory, &instance_id, setting)
+                    .map(|entries| answer.entries = Some(entries)),
+                ModifyOperation::ListBlocked => hole
+                    .modify_list_blocked(&project_directory, &instance_id)
+                    .map(|blocked| answer.blocked = Some(blocked)),
+                ModifyOperation::Add => {
+                    hole.modify_add(&project_directory, &instance_id, setting, &values)
+                }
+                ModifyOperation::Remove => {
+                    hole.modify_remove(&project_directory, &instance_id, setting, &values)
+                }
+            };
+            if let Err(e) = result {
+                // entries are domains, not secrets
+                host::log(
+                    LogLevel::Info,
+                    &format!(
+                        "`hole modify` failed for instance {instance_id}: {:?}: {}",
+                        e.failure, e.message
+                    ),
+                );
+                answer.failure = Some(e);
+            }
+            reply(&id, &answer)
+        }
+        Request::NetworkFiles {
+            project_directory,
+            setting,
+            agent_spec,
+        } => {
+            let _task = host::begin_task("Reading Hole settings", false);
+            let files = settings_files::network_files(
+                &runner(TASK_BUDGET),
+                &project_directory,
+                setting,
+                agent_spec.as_deref(),
+                project_root().as_deref(),
+            );
+            reply(&id, &files)
+        }
+        Request::EditEntries {
+            scope,
+            project_directory,
+            setting,
+            values,
+            remove,
+        } => {
+            let _task = host::begin_task("Saving Hole settings", false);
+            let runner = runner(TASK_BUDGET);
+            let root = project_root();
+            let edited = if remove {
+                settings_files::remove_entries(
+                    &runner,
+                    scope,
+                    &project_directory,
+                    setting,
+                    &values,
+                    root.as_deref(),
+                )
+            } else {
+                settings_files::save_entries(
+                    &runner,
+                    scope,
+                    &project_directory,
+                    setting,
+                    &values,
+                    root.as_deref(),
+                )
+            };
+            match edited {
+                Ok(()) => reply(&id, &Empty {}),
+                Err(reason) => error_reply(&id, &reason),
+            }
+        }
+        Request::LibraryFiles {
+            project_directory,
+            agent_spec,
+        } => {
+            let _task = host::begin_task("Reading Hole settings", false);
+            let files = settings_files::library_files(
+                &runner(TASK_BUDGET),
+                &project_directory,
+                agent_spec.as_deref(),
+                project_root().as_deref(),
+            );
+            reply(&id, &files)
+        }
+        Request::EditLibrary {
+            scope,
+            project_directory,
+            edit,
+            host_path,
+            mount_path,
+            read_write,
+        } => {
+            let _task = host::begin_task("Saving Hole settings", false);
+            let edit = match edit {
+                LibraryEditKind::Add => LibraryEdit::Add {
+                    host_path: &host_path,
+                    mount_path: &mount_path,
+                    read_write,
+                },
+                LibraryEditKind::Change => LibraryEdit::Change {
+                    host_path: &host_path,
+                    mount_path: &mount_path,
+                    read_write,
+                },
+                LibraryEditKind::Remove => LibraryEdit::Remove {
+                    host_path: &host_path,
+                },
+            };
+            match settings_files::edit_library(
+                &runner(TASK_BUDGET),
+                scope,
+                &project_directory,
+                edit,
+                project_root().as_deref(),
+            ) {
+                Ok(()) => reply(&id, &Empty {}),
+                Err(reason) => error_reply(&id, &reason),
+            }
+        }
+        Request::OfferRestartOnClose {
+            dialog,
+            instance_id,
+        } => {
+            if !DIALOGS.contains(&dialog.as_str()) {
+                return error_reply(&id, &format!("Unknown dialog '{dialog}'"));
+            }
+            let value = instance_id
+                .filter(|i| instance_id::is_valid(i))
+                .map_or(Value::Null, Value::String);
+            match store::set(&store::close_offer(&dialog), &value) {
+                Ok(()) => reply(&id, &Empty {}),
+                Err(e) => error_reply(&id, &e.to_string()),
+            }
+        }
+        Request::PageState { key } => match store::page_state(&key) {
+            Some(key) => reply(
+                &id,
+                &StateReply {
+                    state: store::get(&key),
+                },
+            ),
+            None => error_reply(&id, "invalid key"),
+        },
+        Request::SavePageState { key, value } => match store::page_state(&key) {
+            Some(key) => match store::set(&key, &value) {
+                Ok(()) => reply(&id, &Empty {}),
+                Err(e) => error_reply(&id, &e.to_string()),
+            },
+            None => error_reply(&id, "invalid key"),
+        },
         Request::Notify { level, title, body } => {
             let level = match level {
                 Level::Info => NotificationLevel::Info,
@@ -120,6 +476,50 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
             reply(&id, &Empty {})
         }
     }
+}
+
+/// Asks the tool windows to start a sandbox (the one whose token is `origin` takes it).
+fn post_start(
+    config: hole_core::model::SandboxConfig,
+    mode: hole_core::hole::command::StartMode,
+    origin: Option<String>,
+) -> Result<(), openidea_plugin::Error> {
+    #[derive(serde::Serialize)]
+    struct Start {
+        config: hole_core::model::SandboxConfig,
+        mode: hole_core::hole::command::StartMode,
+        origin: Option<String>,
+    }
+    host::post_view_message(
+        VIEW,
+        &event(
+            "startSandbox",
+            &Start {
+                config,
+                mode,
+                origin,
+            },
+        ),
+    )
+}
+
+/// The root of the invoking window's project, when the plugin may read it.
+fn project_root() -> Option<String> {
+    host::invoking_project().and_then(|project| project.root().ok())
+}
+
+/// Tells the user that a settings file could not be found or created; Hole's message is shown, not logged.
+fn settings_failed(id: &str, scope: Scope, message: &str) -> String {
+    host::notify(
+        NotificationLevel::Error,
+        &format!("Hole {} settings not opened", scope.label()),
+        if message.trim().is_empty() {
+            "Hole gave no reason."
+        } else {
+            message
+        },
+    );
+    error_reply(id, "the settings file could not be found")
 }
 
 /// A random number in `0..n` for instance IDs. `std` seeds `RandomState` from the system's randomness

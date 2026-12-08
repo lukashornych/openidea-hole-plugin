@@ -66,6 +66,11 @@ SDK included, and `#[serde(flatten)]` in the protocol), so it is not enabled.
 | `protocol` | the message types (below) |
 | `router` | `handle_message(runner, text)`: parses a request, runs `hole-core`, builds the reply; generic over `CliRunner`, so its tests run against the fake `hole` |
 | `host_runner` | `HostCliRunner`: `CliRunner` on the host's process API |
+| `files` | opening a file: the IDE editor, the system editor, or its path on the clipboard |
+| `hostfs` | files through the host: the project, else the `fs.read` grants; what may not be read is unknown |
+| `forms` | the facts and the preview of the sandbox form |
+| `store` | the storage keys of favourites, recent folders and dialog states |
+| `settings_files` | the Network and Libraries dialogs' view of the settings files and their edits (read through `hostfs`, written with `project.write` inside the IDE project or `fs.write:~/.hole`) |
 
 **The call budget.** A call has 5 s of wall clock (60 s inside `host::begin_task`), and exceeding it crashes the
 instance — which ends every PTY of the page, every sandbox. `HostCliRunner::for_call(budget)` therefore sets a
@@ -108,6 +113,59 @@ both test suites parse the fixtures in `tests/protocol/`, so the definitions can
 | `list` | `instanceId?` (validated before Hole runs, so it can never pass for an option) | `instances: InstanceInfo[]` |
 | `prepareStart` | `config: SandboxConfig`, `mode: agent \| debug`, `restart` | `program`, `args`, `env` (`TERM`), `instanceId`, `projectDirectory` (null when unknown) |
 | `notify` | `level: info \| warning \| error`, `title`, `body` | — |
+| `checkout` | `directory` | `checkout: none \| main \| worktree \| external \| externalWorktree` (`git worktree list` of the directory and of the IDE project root: the same main worktree means the IDE project's repository, so a symlinked root still counts; `none` without git or `process:git`) |
+| `settingsFile` | `scope: global \| project`, `projectDirectory` | `file: { path, exists }`; a failure is notified |
+| `createSettingsFile` | as `settingsFile` (inside a task) | as `settingsFile`, the file existing |
+| `openFile` | `path` | `opened: editor \| external \| copied \| no` (`files.rs`: only absolute paths; a project file → editor, never the system opener; else `xdg-open`, `open -t`; else the path to the clipboard) |
+| `copy` | `text` | — (an error without the `clipboard` permission) |
+| `worktrees` | — | `projectRoot`, `worktrees` (not prunable) |
+| `formChecks` | `config` | the form's facts (`forms.rs`): resolved directory and whether it is one (null: may not look), the settings files, missing libraries, agents, profiles (read from the settings files the plugin may read), `dockerBySettings` |
+| `preview` | `config` | `start`, `debug`: the commands as a shell would need them typed, ID `xxxxxx` |
+| `pickDirectory` | `title`, `initial?` | `path` (null when dismissed); the IDE's folder chooser holds the plugin until answered |
+| `isDirectory` | `path` | `directory` (null: the plugin may not look) |
+| `favourites` / `saveFavourites` | — / `project`, `global` | the stored arrays; saving posts the event `favouritesChanged` to the tool window |
+| `recentFolders` / `saveRecentFolders` | — / `folders` | the stored array |
+| `openDialog` | `dialog`, `state?` | — (the state is stored under `dialog/<id>`, then `host::reveal_view`) |
+| `dialogState` | `dialog` | `state` |
+| `startSandbox` | `config`, `mode`, `origin?` | — (posted to the tool windows as the event `startSandbox`) |
+| `startInPickedFolder` | `title`, `config`, `mode`, `origin?` | `path`: the code picks the folder, records it as recent and posts the start (the location popup closes while the chooser has the focus) |
+| `projectRoot` | — | `projectRoot` (no git) |
+| `modify` | `operation: list \| listBlocked \| add \| remove`, `projectDirectory`, `instanceId`, `setting`, `values?` | `entries?`, `blocked?`, `failure?: { failure, message }` (inside a task) |
+| `networkFiles` | `projectDirectory`, `setting`, `agentSpec?` | both files (`path`, `exists`, `problem`, `notWritable`) and their canonical entries; the profile's merged entries (Hole 2.8.0+) |
+| `editEntries` | `scope`, `projectDirectory`, `setting`, `values`, `remove` | — or the reason (a missing file is created first for an add) |
+| `libraryFiles` | `projectDirectory`, `agentSpec?` | both files, the merged libraries with their origin, the profile's, the home directory |
+| `editLibrary` | `scope`, `projectDirectory`, `edit: add \| change \| remove`, `hostPath`, `mountPath?`, `readWrite?` | — or the reason |
+| `offerRestartOnClose` | `dialog`, `instanceId` | — (when the dialog closes, the code posts `offerRestart` to the tool window) |
+| `pageState` / `savePageState` | `key` (`[a-z0-9/-]`) / `key`, `value` | a page's small memory across openings (`page/<key>`) |
+
+**Events** go from the code to the tool window: `{"hole": 1, "kind": "event", "type": "startSandbox" |
+"favouritesChanged" | "offerRestart", …}`. A dialog never talks to the tool window directly: it asks the code, which
+posts the event. **A view message reaches the page of that view in every IDE window** (the host posts it without a
+window), so:
+
+- every page puts a random token into its request ids (`Channel.token`), and a reply for another page is ignored;
+- the tool window passes its token to the dialogs it opens (`origin` in the dialog state); a start carries it, and
+  only that tool window starts the sandbox. A dialog opened by a command uses the token of the tool window used last
+  (`pageState("active-window")`, saved on focus); a start without any token is taken by every tool window — the one
+  case where two IDE windows could both start;
+- `favouritesChanged` is meant for every window; `offerRestart` names an instance only one window has.
+
+**Dialogs** (`[[contributes.dialogs]]`): `new-sandbox`, `edit-favourites` (modal), `favourites` and `locations`
+(popups, centred). Each is its own page (`web-src/<id>.html` → `src/dialogs/<Component>.tsx`) with its own channel;
+the code answers the view that asked (`lib.rs` passes the view to `post_view_message`). A dialog opens with the state
+the opener stored (`openDialog`), so the stateless code never has to remember it; the state is deleted when the dialog
+closes (the `closed` view event), because a config may hold agent arguments. The commands *Hole: New Sandbox…*
+and *Hole: Start Favourite…* bring the tool window to the front and open `new-sandbox` / `favourites`.
+
+**Storage** (`store.rs`, the `storage` capability): `favourites/global`, `favourites/project/<FNV-1a hash of the
+project root>` (a key is at most 256 bytes), `recent-folders`, `dialog/<id>`, `close-offer/<dialog>`, `page/<key>`. Values are the pages' JSON; the pages read them leniently (`favourites/model.ts`
+`fromStored`), so a missing field gets the default of a fresh New Sandbox dialog.
+
+**The home directory.** The component has no environment, and the `fs` API takes `~/` but never says where it
+is. Hole tells: `hole settings get global` with `HOLE_SETTINGS_FILE` added empty (Hole treats empty as unset) prints
+`<home>/.hole/settings.json` (`Hole::home`). When the user's environment sets `HOLE_SETTINGS_FILE`, the host refuses to
+add it and the home stays unknown; a start from a `~` path is then refused (Hole gets the path
+without a shell and would not expand it). It is asked only when a value needs it.
 
 `prepareStart` runs inside `host::begin_task` with one 60 s runner: the probe, then `hole settings resolve` (Hole
 2.8.0+, only when the project root is readable), then the instance ID and the arguments. Every refusal is shown to the
@@ -126,7 +184,12 @@ nothing may start.
 | `session/poller.ts` | one `list` per round for all tabs, 1 s while an instance is unseen or starting, 10 s otherwise, never overlapping |
 | `session/manager.ts` | the tabs and their lifecycle (below), selection with `TabHistory` |
 | `session/presentation.ts` | tab title, tooltip, restart question |
-| `App.tsx`, `ui/` | the tab strip, the header, the empty state, the restart question; DOM only, decisions come from the modules above |
+| `session/staged.ts`, `session/header.ts` | the pill changes waiting for a restart; what the header shows (`headerModel`) |
+| `App.tsx`, `ui/` | the tab strip, the header, the empty state, the questions; DOM only, decisions come from the modules above |
+| `favourites/` | favourites and their storage form, the empty-state lines, the location rows, the recent folders (`model.ts`); form validation (`form.ts`); starting a favourite (`start.ts`) |
+| `host/client.ts` | typed requests shared by the tool window and the dialogs |
+| `dialogs/` | the dialog pages: New Sandbox, Edit Favourites, the favourites popup, the location popup, Network, Libraries (component files must not differ from the entries only by case: the checkout may live on a case-insensitive disk) |
+| `network/`, `libraries/` | the rows and texts of the Network and Libraries dialogs |
 
 **A tab's lifecycle** (`SessionManager`):
 

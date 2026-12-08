@@ -397,6 +397,30 @@ describe("SessionManager", () => {
     expect(manager.isStarting()).toBe(false);
   });
 
+  it("restarts with the staged pill changes and keeps them until a program started with them", async () => {
+    const { view } = await started();
+    manager.toggleDocker(view.id);
+    // nothing to stage before Hole reported the instance
+    expect(manager.views()[0].staged).toEqual({});
+    await poll(instance(view.instanceId, "running", { docker: false }));
+    manager.toggleDocker(view.id);
+    manager.toggleUnrestricted(view.id);
+    expect(manager.views()[0].staged).toEqual({ docker: true, unrestricted: true });
+
+    answer = () => Promise.resolve(null);
+    manager.restart(view.id);
+    await vi.advanceTimersByTimeAsync(0);
+    // a refused restart keeps the staging
+    expect(manager.views()[0].staged).toEqual({ docker: true, unrestricted: true });
+    expect(prepares.at(-1)?.config).toMatchObject({ withDocker: true, unrestrictedNetwork: true });
+
+    answer = () => Promise.resolve(prepared());
+    manager.restart(view.id);
+    await vi.advanceTimersByTimeAsync(KILL_SETTLE_MS);
+    expect(manager.views()[0].staged).toEqual({ docker: undefined, unrestricted: undefined });
+    expect(manager.views()[0].config).toMatchObject({ withDocker: true, unrestrictedNetwork: true });
+  });
+
   it("records the agent's terminal title", async () => {
     const { view } = await started("debug");
     manager.setAgentTitle(view.id, "✳ Fix");

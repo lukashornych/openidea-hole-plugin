@@ -25,16 +25,20 @@ describe("Channel", () => {
     const channel = new Channel(bridge);
     const probe = channel.request({ type: "probe" });
     const list = channel.request({ type: "list" });
+    const t = channel.token;
+    expect(t).toMatch(/^[0-9a-f]{12}$/);
     expect(bridge.sent.map((m) => [m.id, m.type, m.hole, m.kind])).toEqual([
-      ["1", "probe", 1, "request"],
-      ["2", "list", 1, "request"],
+      [`${t}-1`, "probe", 1, "request"],
+      [`${t}-2`, "list", 1, "request"],
     ]);
-    bridge.receive({ hole: 1, kind: "reply", id: "2", ok: true, instances: [] });
+    // a reply for another IDE window's page is not this page's
+    bridge.receive({ hole: 1, kind: "reply", id: "other-2", ok: true, instances: [] });
+    bridge.receive({ hole: 1, kind: "reply", id: `${t}-2`, ok: true, instances: [] });
     await expect(list).resolves.toMatchObject({ ok: true, instances: [] });
 
     vi.advanceTimersByTime(15_000);
     await expect(probe).rejects.toBeInstanceOf(RequestTimeout);
-    bridge.receive({ hole: 1, kind: "reply", id: "1", ok: true });
+    bridge.receive({ hole: 1, kind: "reply", id: `${t}-1`, ok: true });
     bridge.receive("not json");
   });
 });

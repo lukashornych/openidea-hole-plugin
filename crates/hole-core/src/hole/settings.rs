@@ -129,6 +129,40 @@ impl<R: CliRunner + ?Sized> Hole<'_, R> {
         Err(result.error_message())
     }
 
+    /// The home directory Hole runs with, read from where Hole puts the global settings file by default
+    /// (`$HOME/.hole/settings.json`): `hole settings get global` with `HOLE_SETTINGS_FILE` added empty, which
+    /// Hole treats as unset. `None` when the user's environment sets `HOLE_SETTINGS_FILE` (the host cannot
+    /// replace a variable) or Hole cannot tell. The component has no environment of its own to read `HOME`
+    /// from.
+    pub fn home(&self) -> Option<String> {
+        let env = [("HOLE_SETTINGS_FILE".to_owned(), String::new())];
+        let result = self
+            .runner
+            .run_with_env(
+                crate::HOLE_PROGRAM,
+                &command::settings_get_global(),
+                &env,
+                Self::SETTINGS_TIMEOUT,
+            )
+            .ok()?;
+        let path = if result.is_success() {
+            result
+                .stdout
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty())?
+                .to_owned()
+        } else {
+            missing_path(&result.stderr)?
+        };
+        let home = path.strip_suffix("/.hole/settings.json")?;
+        match home {
+            "" => Some("/".to_owned()),
+            home if home.starts_with('/') => Some(home.to_owned()),
+            _ => None,
+        }
+    }
+
     /// Creates a settings file from Hole's template (`hole settings create`), with its parent
     /// directories.
     pub fn create_settings(&self, scope: Scope, project_directory: &str) -> Creation {
@@ -458,6 +492,28 @@ mod tests {
             }
         );
         assert!(asked.borrow().is_empty());
+    }
+
+    #[test]
+    fn home_is_where_hole_puts_the_global_file_by_default() {
+        let f = Fixture::new();
+        assert_eq!(Hole::new(&f.hole.runner()).home(), Some(f.home.clone()));
+        f.write(&format!("{}/.hole/settings.json", f.home));
+        assert_eq!(Hole::new(&f.hole.runner()).home(), Some(f.home.clone()));
+        f.hole
+            .set_env("HOLE_SETTINGS_FILE", "/elsewhere/settings.json");
+        assert_eq!(
+            Hole::new(&f.hole.runner()).home(),
+            None,
+            "an override cannot be replaced"
+        );
+        assert_eq!(
+            Hole::new(&f.hole.runner_for("/nonexistent/hole")).home(),
+            None
+        );
+        f.hole.remove_env("HOLE_SETTINGS_FILE");
+        f.hole.set_env("HOME", "/");
+        assert_eq!(Hole::new(&f.hole.runner()).home(), Some("/".to_owned()));
     }
 
     #[test]

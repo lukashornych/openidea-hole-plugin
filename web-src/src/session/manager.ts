@@ -15,10 +15,11 @@
  * A session the page ends sends nothing more; a session the host ends without telling (a status change of
  * the plugin, a page reload) is noticed by its instance disappearing from `hole list`.
  */
-import type { InstanceInfo, Level, PrepareStartReply, SandboxConfig, StartMode } from "../protocol";
+import type { Checkout, InstanceInfo, Level, PrepareStartReply, SandboxConfig, StartMode } from "../protocol";
 import type { PtyHandlers, SpawnRequest } from "../terminal/ptyClient";
 import type { MetadataPoller } from "./poller";
 import { projectFolder } from "./presentation";
+import * as Staged from "./staged";
 import { TabHistory } from "./tabHistory";
 
 /** At most this many PTY sessions per plugin and window (the IDE's limit). */
@@ -37,6 +38,8 @@ export interface StartServices {
   /** Prepares a start; null when nothing may start (the code has told the user why). */
   prepare(config: SandboxConfig, mode: StartMode, restart: boolean): Promise<PrepareStartReply | null>;
   notify(level: Level, title: string, body: string): void;
+  /** The git checkout of a project directory, for the header; `none` when unknown. */
+  checkout?(directory: string): Promise<Checkout>;
 }
 
 /** The PTY bridge (`PtyClient`). */
@@ -73,6 +76,10 @@ export interface TabView {
   projectDirectory: string | null;
   /** Since when a restart is being prepared (ms since the epoch), undefined when none is. */
   restartingSince?: number;
+  /** Pill changes waiting for the next restart of the tab. */
+  staged: Staged.StagedChanges;
+  /** The git checkout of the project directory (`none` until known). */
+  checkout: Checkout;
 }
 
 interface Tab extends TabView {
@@ -135,6 +142,8 @@ export class SessionManager {
       agentTitle: tab.agentTitle,
       projectDirectory: tab.projectDirectory,
       restartingSince: tab.restartingSince,
+      staged: tab.staged,
+      checkout: tab.checkout,
     }));
   }
 
@@ -174,6 +183,8 @@ export class SessionManager {
       closed: false,
       generation: 0,
       pending: false,
+      staged: Staged.NONE,
+      checkout: "none",
     };
     this.tabs.push(tab);
     this.select(tab.id);
@@ -203,7 +214,7 @@ export class SessionManager {
    * prepared first: when the code refuses it, a running sandbox is left alone and an exited one stays
    * exited. Returns false when the tab cannot be restarted now (starting, stopping, or a restart pending).
    */
-  restart(tabId: string, config?: SandboxConfig): boolean {
+  restart(tabId: string): boolean {
     const tab = this.find(tabId);
     if (
       !tab ||
@@ -218,8 +229,25 @@ export class SessionManager {
     tab.restartingSince = this.now();
     tab.exitDuringRestart = undefined;
     this.changed();
-    void this.restartPrepared(tab, config ?? tab.config);
+    // every restart of the tab takes the staged pill changes
+    void this.restartPrepared(tab, Staged.apply(tab.staged, tab.config));
     return true;
+  }
+
+  /** A click on the Docker pill of a running sandbox: stages Docker-in-Docker toggled. */
+  toggleDocker(tabId: string): void {
+    const tab = this.find(tabId);
+    if (tab?.state !== "running" || !tab.info) return;
+    tab.staged = Staged.toggleDocker(tab.staged, tab.info.docker);
+    this.changed();
+  }
+
+  /** A click on the Network pill of a running sandbox: stages unrestricted network toggled. */
+  toggleUnrestricted(tabId: string): void {
+    const tab = this.find(tabId);
+    if (tab?.state !== "running" || !tab.info) return;
+    tab.staged = Staged.toggleUnrestricted(tab.staged, tab.info.flags.unrestricted);
+    this.changed();
   }
 
   /** The terminal title the agent set (OSC 0/2). */
@@ -328,6 +356,8 @@ export class SessionManager {
     }
     if (fresh) this.terminals.reset(tab.id);
     tab.exitCode = undefined;
+    // a staged change the new program started with is applied
+    tab.staged = Staged.without(tab.staged, tab.config);
     tab.unsubscribe = this.poller.subscribe(prepared.instanceId, (info) => this.metadata(tab, sessionId, info));
     this.changed();
   }
@@ -397,8 +427,10 @@ export class SessionManager {
     if (info) {
       clearTimeout(tab.goneTimer);
       tab.goneTimer = undefined;
+      const directoryChanged = tab.info?.projectPath !== info.projectPath;
       tab.seen = true;
       tab.info = info;
+      if (directoryChanged) void this.lookUpCheckout(tab, info.projectPath);
       if (info.status === "running" && tab.state === "starting") tab.state = "running";
       else if (info.status === "stopping") tab.state = "stopping";
       this.changed();
@@ -414,6 +446,19 @@ export class SessionManager {
         this.changed();
       }, GONE_GRACE_MS);
     }
+  }
+
+  private async lookUpCheckout(tab: Tab, directory: string): Promise<void> {
+    if (!this.services.checkout) return;
+    let checkout: Checkout = "none";
+    try {
+      checkout = await this.services.checkout(directory);
+    } catch {
+      // the folder name is shown
+    }
+    if (tab.closed || tab.info?.projectPath !== directory) return;
+    tab.checkout = checkout;
+    this.changed();
   }
 
   private exited(tab: Tab, code: number | null): void {

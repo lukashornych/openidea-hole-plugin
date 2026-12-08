@@ -7,10 +7,12 @@
 
 use std::collections::BTreeMap;
 
+use hole_core::git::{Checkout, Worktree};
 use hole_core::hole::command::StartMode;
+use hole_core::hole::settings::{Scope, SettingsFile};
 use hole_core::hole::start::PreparedStart;
 use hole_core::hole::version::HoleCapability;
-use hole_core::model::{InstanceInfo, SandboxConfig};
+use hole_core::model::{InstanceInfo, NetworkSetting, SandboxConfig};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -49,12 +51,178 @@ pub enum Request {
         #[serde(default)]
         restart: bool,
     },
+    /// The git checkout a sandbox's project directory lies in. Reply: [`CheckoutReply`].
+    Checkout { directory: String },
+    /// Where a Hole settings file is (`hole settings get`). Reply: [`SettingsFileReply`]; a failure has been
+    /// shown to the user.
+    #[serde(rename_all = "camelCase")]
+    SettingsFile {
+        scope: Scope,
+        project_directory: String,
+    },
+    /// Creates a missing settings file from Hole's template, then answers like `settingsFile`.
+    #[serde(rename_all = "camelCase")]
+    CreateSettingsFile {
+        scope: Scope,
+        project_directory: String,
+    },
+    /// Opens a file: inside the IDE project in an editor, otherwise in the system's editor, otherwise its
+    /// path goes to the clipboard. Reply: [`OpenFileReply`].
+    OpenFile { path: String },
+    /// Copies text to the clipboard. Reply: no payload; an error when the plugin may not.
+    Copy { text: String },
+    /// The IDE project root and its git worktrees (not prunable). Reply: [`WorktreesReply`].
+    Worktrees,
+    /// What the sandbox form shows and validates. Reply: `crate::forms::FormChecks`.
+    FormChecks { config: SandboxConfig },
+    /// The command preview of the sandbox form. Reply: `crate::forms::Preview`.
+    Preview { config: SandboxConfig },
+    /// The IDE's folder chooser (blocks the plugin until answered). Reply: [`PathReply`].
+    PickDirectory {
+        title: String,
+        #[serde(default)]
+        initial: Option<String>,
+    },
+    /// Whether a path is a directory, as far as the plugin may tell. Reply: [`DirectoryReply`].
+    IsDirectory { path: String },
+    /// The stored favourites of this project and of all projects, as stored. Reply: [`FavouritesReply`].
+    Favourites,
+    /// Stores the favourites; every Hole page of the window hears `favouritesChanged`. Reply: no payload.
+    SaveFavourites { project: Value, global: Value },
+    /// The recent external folders, as stored. Reply: [`FoldersReply`].
+    RecentFolders,
+    /// Stores the recent external folders. Reply: no payload.
+    SaveRecentFolders { folders: Value },
+    /// Opens one of the plugin's dialogs with a state it reads with `dialogState`. Reply: no payload.
+    OpenDialog {
+        dialog: String,
+        #[serde(default)]
+        state: Value,
+    },
+    /// The state a dialog was opened with. Reply: [`StateReply`].
+    DialogState { dialog: String },
+    /// A dialog asks the tool window to start a sandbox: the code passes it on as the event
+    /// `startSandbox`. Reply: no payload.
+    StartSandbox {
+        config: SandboxConfig,
+        mode: StartMode,
+        /// The token of the tool window that opened the dialog: every window's tool window hears the event,
+        /// and only that one starts the sandbox.
+        #[serde(default)]
+        origin: Option<String>,
+    },
+    /// Picks a folder with the IDE's chooser, records it as a recent external folder and asks the tool
+    /// window to start the favourite there — all in the code, because the location popup closes when the
+    /// chooser takes the focus. Reply: [`PathReply`] (none when dismissed).
+    StartInPickedFolder {
+        title: String,
+        config: SandboxConfig,
+        mode: StartMode,
+        #[serde(default)]
+        origin: Option<String>,
+    },
+    /// The IDE project root, without asking git. Reply: [`RootReply`].
+    ProjectRoot,
+    /// `hole modify` of a running sandbox (inside a task). Reply: [`ModifyReply`].
+    #[serde(rename_all = "camelCase")]
+    Modify {
+        operation: ModifyOperation,
+        project_directory: String,
+        instance_id: String,
+        setting: NetworkSetting,
+        #[serde(default)]
+        values: Vec<String>,
+    },
+    /// The entries of a network setting in both settings files and the profile. Reply:
+    /// `crate::settings_files::NetworkFiles`.
+    #[serde(rename_all = "camelCase")]
+    NetworkFiles {
+        project_directory: String,
+        setting: NetworkSetting,
+        #[serde(default)]
+        agent_spec: Option<String>,
+    },
+    /// Appends entries to (`remove: false`) or removes them from (`remove: true`) the top-level setting
+    /// of a settings file. Reply: no payload; an error with the reason.
+    #[serde(rename_all = "camelCase")]
+    EditEntries {
+        scope: Scope,
+        project_directory: String,
+        setting: NetworkSetting,
+        values: Vec<String>,
+        #[serde(default)]
+        remove: bool,
+    },
+    /// The libraries of both settings files and of the profile. Reply:
+    /// `crate::settings_files::LibraryFiles`.
+    #[serde(rename_all = "camelCase")]
+    LibraryFiles {
+        project_directory: String,
+        #[serde(default)]
+        agent_spec: Option<String>,
+    },
+    /// Adds, changes or removes a library of a settings file. Reply: no payload; an error with the reason.
+    #[serde(rename_all = "camelCase")]
+    EditLibrary {
+        scope: Scope,
+        project_directory: String,
+        /// Not `kind`: that key is the envelope's.
+        edit: LibraryEditKind,
+        host_path: String,
+        #[serde(default)]
+        mount_path: String,
+        #[serde(default)]
+        read_write: bool,
+    },
+    /// When the dialog closes, the tool window asks to restart the sandbox (`instanceId`, or none). Reply: no
+    /// payload.
+    #[serde(rename_all = "camelCase")]
+    OfferRestartOnClose {
+        dialog: String,
+        #[serde(default)]
+        instance_id: Option<String>,
+    },
+    /// A small state a page keeps across its openings (e.g. a dialog's per-instance marks). The key is
+    /// `[a-z0-9/-]`, at most 128 characters. Reply: [`StateReply`].
+    PageState { key: String },
+    /// Stores a page state; `null` removes it. Reply: no payload.
+    SavePageState { key: String, value: Value },
     /// Show a notification in the window. Reply: no payload.
     Notify {
         level: Level,
         title: String,
         body: String,
     },
+}
+
+/// What a [`Request::Modify`] does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ModifyOperation {
+    List,
+    ListBlocked,
+    Add,
+    Remove,
+}
+
+/// What a [`Request::EditLibrary`] does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LibraryEditKind {
+    Add,
+    Change,
+    Remove,
+}
+
+/// The reply to [`Request::Modify`]: the entries or blocked names, or Hole's failure.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct ModifyReply {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entries: Option<Vec<hole_core::model::NetworkEntry>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<Vec<hole_core::model::BlockedName>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure: Option<hole_core::hole::modify::ModifyError>,
 }
 
 /// The level of a notification.
@@ -94,6 +262,96 @@ impl std::fmt::Debug for PrepareStartReply {
         // the arguments hold the agent arguments, which may hold secrets
         write!(f, "PrepareStartReply({:?})", self.prepared)
     }
+}
+
+/// The reply to [`Request::Checkout`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CheckoutReply {
+    pub checkout: Checkout,
+}
+
+/// The reply to [`Request::SettingsFile`] and [`Request::CreateSettingsFile`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SettingsFileReply {
+    pub file: SettingsFile,
+}
+
+/// How [`Request::OpenFile`] opened the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Opened {
+    /// In an editor of the IDE.
+    Editor,
+    /// In the system's editor.
+    External,
+    /// Its path is on the clipboard.
+    Copied,
+    /// Not at all (a notification said why).
+    No,
+}
+
+/// The reply to [`Request::OpenFile`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct OpenFileReply {
+    pub opened: Opened,
+}
+
+/// The reply to [`Request::Worktrees`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreesReply {
+    pub project_root: Option<String>,
+    pub worktrees: Vec<Worktree>,
+}
+
+/// The reply to [`Request::ProjectRoot`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RootReply {
+    pub project_root: Option<String>,
+}
+
+/// The reply to [`Request::PickDirectory`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PathReply {
+    pub path: Option<String>,
+}
+
+/// The reply to [`Request::IsDirectory`]: `None` when the plugin may not tell.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DirectoryReply {
+    pub directory: Option<bool>,
+}
+
+/// The reply to [`Request::Favourites`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FavouritesReply {
+    pub project: Value,
+    pub global: Value,
+}
+
+/// The reply to [`Request::RecentFolders`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FoldersReply {
+    pub folders: Value,
+}
+
+/// The reply to [`Request::DialogState`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct StateReply {
+    pub state: Value,
+}
+
+/// An event of the code to a page: `{"hole": 1, "kind": "event", "type", …payload}`.
+pub fn event(kind: &str, payload: &impl Serialize) -> String {
+    let mut message = Map::new();
+    message.insert("hole".into(), Value::from(VERSION));
+    message.insert("kind".into(), Value::String("event".into()));
+    message.insert("type".into(), Value::String(kind.to_owned()));
+    if let Ok(Value::Object(fields)) = serde_json::to_value(payload) {
+        message.extend(fields);
+    }
+    Value::Object(message).to_string()
 }
 
 /// A reply without a payload.
@@ -263,6 +521,50 @@ mod tests {
                 }
             )),
             json(&fixture("prepare-start-reply.json"))
+        );
+    }
+
+    #[test]
+    fn header_fixtures() {
+        assert_eq!(
+            parse_incoming(&fixture("settings-file-request.json")),
+            Incoming::Request(RequestMessage {
+                id: "6".into(),
+                request: Request::SettingsFile {
+                    scope: Scope::Project,
+                    project_directory: "/home/user/demo".into()
+                }
+            })
+        );
+        assert_eq!(
+            json(&reply(
+                "6",
+                &SettingsFileReply {
+                    file: SettingsFile {
+                        path: "/home/user/demo/.hole/settings.json".into(),
+                        exists: false
+                    }
+                }
+            )),
+            json(&fixture("settings-file-reply.json"))
+        );
+        assert_eq!(
+            json(&reply(
+                "5",
+                &CheckoutReply {
+                    checkout: Checkout::ExternalWorktree
+                }
+            )),
+            json(&fixture("checkout-reply.json"))
+        );
+        assert_eq!(
+            json(&reply(
+                "7",
+                &OpenFileReply {
+                    opened: Opened::Copied
+                }
+            )),
+            json(&fixture("open-file-reply.json"))
         );
     }
 

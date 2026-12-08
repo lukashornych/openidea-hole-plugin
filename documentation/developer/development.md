@@ -130,6 +130,19 @@ green; typing, Ctrl+C, Ctrl+R and Escape reach the agent; a large paste; resizin
 refuses (e.g. an unknown profile in the settings: a notification, no tab) and a failing start (the tab stays with
 *Exited with code N*); Restart of a running tab (a question first) and of an exited one; nine starts (the ninth is
 refused); revoking the optional `process:git` in *Settings › Plugins* while a sandbox runs (the IDE ends the terminal without
-telling the page; the tab ends as *Exited* within about 15 s); the
-header's Apply, the Network and Libraries dialogs, image paste with a screenshot on the clipboard, OSC 52 copy
+telling the page; the tab ends as *Exited* within about 15 s); the header: the project label (`main`, `… (worktree)`, `… (external)`; the folder name without `process:git`), the
+Network and Docker pills staging a change with Apply restarting with it (the question names the changes), the
+information dialog's Copy (with and without `clipboard`), the Settings Files gear opening the global and the project
+file (inside the project in an editor, outside in the system editor or as a copied path) and creating a missing one;
+the New Sandbox dialog (suggestions, *Browse…*, the settings links with Open and Create, the preview, the
+Docker-in-Docker hint *enabled by the settings* with Hole 2.8.0, validation, Start and Start in Debug Shell, Save as
+Favourite… with its three answers); Edit Favourites (add, copy, remove, *Stored in*, an empty project path); `+`
+and the commands *Hole: New Sandbox…* / *Hole: Start Favourite…*; a favourite with a stored path, a missing stored
+path (warning, then the location popup), the location popup (worktrees, *Open External Folder…*, a recent folder and
+its ×, filtering, Shift for Debug Shell); the empty state's favourites (five at most, *More…*) and their update after
+saving in another IDE window; two IDE windows with the Hole tool window open (a start from one window's dialog opens only there); the Network dialog
+(Allowed, Host gateway, Blocked; Add with the three choices and Escape, a refused value under the input, Allow /
+Allow on Ports… / Allow `*.parent`, Remove of a runtime entry and of a saved one with the restart offered after
+closing, *Saved in* and the profile source with Hole 2.8.0); the Libraries dialog (Add to either file, Edit, Remove,
+⚠ duplicates, *restart to apply* after reopening, the restart offered after closing); image paste with a screenshot on the clipboard, OSC 52 copy
 (`printf '\e]52;c;%s\a' "$(printf 'žluťoučký' | base64)"` in a debug shell), a path link, session resume.
