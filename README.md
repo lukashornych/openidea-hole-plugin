@@ -3,11 +3,8 @@
 Start, manage and switch between [Hole](https://github.com/lukashornych/hole) sandboxes directly from
 [OpenIDEA](https://github.com/l0ng-ai/openidea).
 
-> **Status: in development.** The *Hole* tool window starts sandboxes in terminal tabs from the New Sandbox dialog
-> and from favourites, with a header for the project, the network and Docker-in-Docker and the settings files, and
-> the Network and Libraries dialogs, image paste, OSC 52 copy and file path links; the other features below arrive
-> milestone by milestone. A [plugin for JetBrains IDEs](https://github.com/lukashornych/jetbrains-ide-hole-plugin)
-> with the same behaviour exists already.
+> **Status: before its first release.** A [plugin for JetBrains IDEs](https://github.com/lukashornych/jetbrains-ide-hole-plugin)
+> with the same behaviour exists already; this one is its rewrite for OpenIDEA.
 
 ## What is it and why?
 
@@ -18,6 +15,27 @@ exclusions. It is a CLI tool: you start a sandbox with `hole start claude .` in 
 This plugin gives Hole a home in the IDE: a *Hole* tool window where each tab is one running sandbox with its own
 terminal, a dialog to start sandboxes with their options, favourites, links to Hole's settings files and an editor
 for the sandbox's network access.
+
+## Features
+
+- **The *Hole* tool window**: one tab per sandbox, each running `hole start` in its own terminal (xterm.js), with the
+  status, the agent's terminal title, Restart, Close and the sandbox information (instance ID). A sandbox that exits
+  with an error stays as *Exited with code N* and can be restarted in place.
+- **New Sandbox dialog** (*Hole: New Sandbox…*): agent, profile, project path (the IDE project, a sub-folder, a git
+  worktree or any folder), Docker-in-Docker, unrestricted network, trust, rebuild, libraries, agent arguments, image
+  paste; a preview of the command, links to Hole's settings files, *Start* and *Start in Debug Shell*.
+- **Favourites** for this project or for all projects, started from the empty tool window, from `+` or with *Hole:
+  Start Favourite…*; a favourite without a stored path asks where to start (worktrees, recent folders, any folder).
+- **A header per sandbox**: the project and its git checkout, network and Docker-in-Docker pills that stage a change
+  for the next restart, and the settings files (opened in the IDE inside the project, in the system editor outside).
+- **Network dialog** (`hole modify`): the allowed and host-gateway entries with their source, the names the gateway
+  blocked, Add for the sandbox only or also saved to the global or project settings, Remove.
+- **Libraries dialog**: the libraries of both settings files, of this start and of the profile; Add, Edit, Remove.
+- **In the terminal**: text a program copies with OSC 52 lands on the clipboard; file paths (also those Claude Code
+  wraps) are links that open the file; an image pasted with `Cmd+V` / `Ctrl+V` is saved for the sandbox and its path
+  typed in.
+- **Agent sessions** (Claude Code and Codex, Hole 2.8.0+, opt-in): the project's sessions are offered when a sandbox
+  starts, and a Restart continues the session the sandbox was running.
 
 ## Requirements
 
@@ -69,6 +87,12 @@ These come from OpenIDEA's plugin platform; the plugin cannot work around them.
   affected.
 - **Pasting more than 64 Ki characters** while the program in the sandbox does not read its input (for example during
   an image build) ends the sandbox.
+- **Favourites are stored by the plugin on this machine**, not in the project: they are not shared through version
+  control, and moving or renaming a project folder leaves its project favourites behind.
+- **Files outside the project** (the global settings file, a path in the output) open in the system editor
+  (`open -t` on macOS, `xdg-open` on Linux); without that permission their path is copied to the clipboard.
+- **Session tracking** reads only `~/.claude` and `~/.codex`: an agent folder elsewhere (another `CLAUDE_CONFIG_DIR`,
+  a profile mounting another folder) is not tracked.
 
 ## Contributing
 

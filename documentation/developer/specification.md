@@ -427,9 +427,11 @@ header to start it with the changed libraries.* The window closed by the sandbox
 
 > **OpenIDEA:** no IDE document behind the edit, as in [Runtime network](#runtime-network).
 
-*Libraries…* is enabled only while the sandbox runs until a sandbox that exited with an error can be restarted from
-its header (a separate change); until then the EXITED flow above applies only to a window opened while the sandbox
-was running, and the hint names a Restart that is not offered yet.
+*Libraries…* is enabled only while the sandbox runs; the EXITED flow above applies to a window opened while the
+sandbox was running.
+
+> **OpenIDEA:** an exited tab can already be restarted from its header (*Restart*), so the hint's Restart exists;
+> enabling *Libraries…* for an exited tab is left for later, as in the IntelliJ plugin.
 
 ### Agent sessions
 

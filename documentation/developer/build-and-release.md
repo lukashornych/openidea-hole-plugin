@@ -16,7 +16,8 @@ the component's imports and exports) and prints the capabilities the user will b
 warns and skips the check.
 
 The version in `plugin.toml` stays `0.0.0-dev`. With `--release-version` the script copies `plugin.toml` (with that
-version), `dist/`, `web/`, `LICENSE` and `NOTICE` into `build/package/`; `scripts/package.sh` packs that folder with
+version), `dist/`, `web/`, `icons/`, `settings.schema.json` (the plugin's settings page), `LICENSE` and `NOTICE` into
+`build/package/`; `scripts/package.sh` packs that folder with
 `openidea-plugin pack`, which takes only what the manifest references.
 
 ## CI workflows
