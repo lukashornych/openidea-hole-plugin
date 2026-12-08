@@ -1,0 +1,22 @@
+{
+  "hole": 1,
+  "kind": "request",
+  "id": "3",
+  "type": "prepareStart",
+  "config": {
+    "agent": "claude",
+    "profile": "research",
+    "projectPath": ".",
+    "withDocker": false,
+    "unrestrictedNetwork": false,
+    "trustProject": false,
+    "dumpNetworkAccess": false,
+    "rebuild": false,
+    "updateAgents": false,
+    "imagePaste": true,
+    "libraries": [{"path": "~/lib", "readWrite": true}],
+    "agentArgs": "--model opus"
+  },
+  "mode": "agent",
+  "restart": false
+}

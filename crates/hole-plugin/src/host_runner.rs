@@ -15,6 +15,8 @@ use openidea_plugin::host::{self, Command};
 
 /// The wall-clock budget of a call that is not inside a task.
 pub const CALL_BUDGET: Duration = Duration::from_secs(5);
+/// The wall-clock budget of a call while a `host::begin_task` is open.
+pub const TASK_BUDGET: Duration = Duration::from_secs(60);
 /// Kept free of the budget for what the call does after the program (parsing, replying) and for the time
 /// the call had already run when the runner was made.
 pub const MARGIN: Duration = Duration::from_secs(1);

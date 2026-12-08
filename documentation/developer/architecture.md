@@ -9,8 +9,8 @@ How the behaviour of the [specification](specification.md) is implemented. The p
   belong to the frame that spawned them) and the `hole list` poll timer. It is the only long-lived state.
 - **The code is a stateless worker.** The component (`crates/hole-plugin`) answers the page's requests: it runs
   Hole and git, and later reads and edits settings files, storage, dialogs and notifications. The host may reclaim
-  it after 5 idle minutes, so it keeps nothing between calls — not even the result of the Hole probe; the page
-  probes again before each start.
+  it after 5 idle minutes, so it keeps nothing between calls — not even the result of the Hole probe; every start
+  (`prepareStart`) probes again.
 - **All Hole logic lives in `hole-core`.** `hole-plugin` adapts it to the host and holds no decisions of its own.
 
 ## Crates
@@ -31,6 +31,7 @@ the home directory and the environment as parameters, and runs programs through 
 | `hole::settings`, `hole::resolve` | `hole settings get` / `create` (the path from Hole's error for a missing file; the get → ask → create → get flow) and `hole settings resolve` |
 | `hole::locator` | built-in agents, profile names of settings documents, a typed project path resolved against the IDE root |
 | `hole::entries`, `hole::libraries` | edits of `network.*` and `libraries` in a settings document |
+| `hole::start` | `prepare_start`: probe, `settings resolve` (2.8.0+), instance ID and arguments of a start, or the notification that refuses it |
 | `hole::instance_id` | instance IDs (`[a-z0-9]{6}`) from a caller-supplied random source |
 | `paths` | Hole's path rules (`$VAR` expansion, `~`, relative paths) and lexical normalisation |
 | `git` | `git worktree list --porcelain` and the linked-worktree rule |
@@ -73,10 +74,10 @@ it starts the program with `host::start_stream` (lossless output; `host::start` 
 waits with `Child::wait` until the program ends or the deadline comes, and kills it then. `host::run_command` has no
 timeout of its own and is not used. Consequences:
 
-- Today every request runs with the 5 s budget, so a Hole command gets about 4 s. A `list` on a very busy container
-  engine then answers with a timeout error and the next poll tries again.
-- A request that may need more (`hole settings resolve`, `hole modify add` — a gateway apply — and the other
-  `modify` calls) must run inside `host::begin_task` with `HostCliRunner::for_call(60 s)`; killing `modify add`
+- `probe` and `list` run with the 5 s budget, so a Hole command gets about 4 s. A `list` on a very busy container
+  engine then answers with a timeout error and the next poll tries again. `prepareStart` runs inside a task.
+- A request that may need more (`hole modify add` — a gateway apply — and the other `modify` calls, like
+  `prepareStart` already) must run inside `host::begin_task` with `HostCliRunner::for_call(60 s)`; killing `modify add`
   mid-apply is not acceptable.
 - The deadline is wall clock from the runner's creation, while the host does not count a blocking prompt
   (`confirm`, `pick`) against the budget: a call that asks the user creates its runner after the answer.
@@ -105,6 +106,51 @@ both test suites parse the fixtures in `tests/protocol/`, so the definitions can
 |---|---|---|
 | `probe` | — | `capability: { status: supported \| unsupported \| unavailable \| notFound, message, version }` |
 | `list` | `instanceId?` (validated before Hole runs, so it can never pass for an option) | `instances: InstanceInfo[]` |
+| `prepareStart` | `config: SandboxConfig`, `mode: agent \| debug`, `restart` | `program`, `args`, `env` (`TERM`), `instanceId`, `projectDirectory` (null when unknown) |
+| `notify` | `level: info \| warning \| error`, `title`, `body` | — |
+
+`prepareStart` runs inside `host::begin_task` with one 60 s runner: the probe, then `hole settings resolve` (Hole
+2.8.0+, only when the project root is readable), then the instance ID and the arguments. Every refusal is shown to the
+user by the code itself (a notification, Hole's message never logged); the error reply only tells the page that
+nothing may start.
+
+## The page (`web-src/src`)
+
+| Module | What |
+|---|---|
+| `protocol.ts` | the message types (mirror of `protocol.rs`), `SandboxConfig` defaults |
+| `host/channel.ts` | the one channel to the IDE: requests with ids and timeouts (a late reply is dropped), the `pty-*` messages |
+| `host/runtime.ts` | wiring: channel, PTY client, poller, session manager |
+| `terminal/ptyClient.ts` | the PTY bridge: spawn within the host's limits, ack every chunk on receipt, paced input, a `pty-kill` after any `pty-error` |
+| `terminal/xtermTerminals.ts` | one xterm.js terminal per tab (fit, Unicode 11, IDE theme); the only module the tests do not cover |
+| `session/poller.ts` | one `list` per round for all tabs, 1 s while an instance is unseen or starting, 10 s otherwise, never overlapping |
+| `session/manager.ts` | the tabs and their lifecycle (below), selection with `TabHistory` |
+| `session/presentation.ts` | tab title, tooltip, restart question |
+| `App.tsx`, `ui/` | the tab strip, the header, the empty state, the restart question; DOM only, decisions come from the modules above |
+
+**A tab's lifecycle** (`SessionManager`):
+
+- **Start:** at most 8 live sessions (the IDE's limit) → `prepareStart` → only then a tab opens, the program is spawned
+  in a new PTY session (`t<tab>-<attempt>`, never reused) and the instance subscribes to the poller. A refused start
+  opens no tab.
+- **Status:** `hole list` moves `starting` → `running` → `stopping`. Once an instance was seen, a successful poll that
+  no longer lists it starts a 5 s grace; without a `pty-exit` by then the tab ends as *Exited* without a code (the IDE
+  ended the session without telling the page) and its session is killed. A failed poll tells nothing.
+- **End:** `pty-exit 0` closes the tab; another code (or `null`) leaves it *Exited*. Hole's refusal of the instance ID
+  (in use, or leftovers) in the first 16 KiB of output is retried once with a new ID. A `pty-error` ends the attempt.
+- **Close:** `pty-kill` and the tab goes at once; nothing of that session reaches the tab any more (every handler
+  checks the session id).
+- **Restart** (running after the question, or exited; an exited tab needs a free session slot): `prepareStart` first;
+  when refused, a running sandbox runs on and an exited tab keeps its exit code. When prepared: kill the old session,
+  wait 200 ms (the IDE releases the slot after its kill call) and spawn the new instance in the same tab; the
+  terminal is cleared once the new program is spawned (an unspawnable relaunch keeps the old output and exit code).
+  A program that ends while the restart is prepared does not end the tab — unless the restart is then refused: an exit
+  with 0 closes the tab, another one leaves it *Exited*. A close during the preparation wins and nothing is spawned.
+- **One operation at a time:** every step that awaits something (start, instance-ID retry, restart, the pause before
+  a respawn) checks afterwards that the tab is open and no other operation began; a restart is refused while a retry
+  or a respawn is under way, and a spawn always ends the tab's previous session first.
+- **Input** is sent in chunks of 4 Ki every 100 ms, never splitting a surrogate pair. There is no ack for input: a
+  paste of more than 64 Ki into a program that does not read ends the session (the IDE's limit).
 
 ## Testing seams
 
@@ -115,3 +161,6 @@ both test suites parse the fixtures in `tests/protocol/`, so the definitions can
   the same `StdCliRunner` (the `testing` feature of `hole-core`). The mock's `host::start` does not run anything (its
   program prints `started: <program>` and ends with 0), so `HostCliRunner` tests cover the plumbing, not Hole.
 - The opt-in `real_hole` test runs the clients against an installed Hole (see [development](development.md#tests)).
+- Page tests (vitest, jsdom) drive the session manager with a fake PTY, fake terminals and the real poller on fake
+  timers, the PTY client and the channel with a fake IDE bridge, and the UI with fakes of both; xterm.js itself is not
+  run (jsdom cannot lay it out).

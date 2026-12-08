@@ -116,10 +116,20 @@ OpenIDEA runs on the host; a sandbox cannot reach it. Build in the repository (`
   (`~/Library/Application Support/ai.l0ng.openidea/plugins/links.json` on macOS, or
   `$OPENIDEA_PLUGINS_DIR/links.json`), creating `{ "paths": [ "<folder>" ] }` when the file does not exist.
 
-Then *Settings › Plugins › Reload* and grant the capabilities. After a rebuild, *Reload* picks up a changed
+Then *Settings › Plugins › Reload* and grant the capabilities. **A version that asks for a new capability stays off
+until you allow it:** the *Hole* tool window disappears, and *Settings › Plugins* shows Hole as *Needs permission*
+with a *Review Permissions…* button (a linked folder too). If Hole is not listed there at all, link the folder
+again. After a rebuild, *Reload* picks up a changed
 manifest; when the version in `plugin.toml` did not change, toggle the plugin off and on to reload its page.
 `host::log` lines go to the IDE log (*Help › Show Log*), debug lines with `RUST_LOG=info,ide_plugin=trace`.
 
-Things worth checking by hand after UI changes: light and dark theme, a sandbox start, stop and restart, the
+Things worth checking by hand after UI changes: light and dark theme; a sandbox start (*New Sandbox…*, `+`,
+Shift+click for a debug shell) — the tab title follows the agent's terminal title, the dot turns from amber to
+green; typing, Ctrl+C, Ctrl+R and Escape reach the agent; a large paste; resizing the tool window; closing a tab
+(the instance leaves `hole list` within a few seconds); `/exit` in the agent (the tab closes); a start that Hole
+refuses (e.g. an unknown profile in the settings: a notification, no tab) and a failing start (the tab stays with
+*Exited with code N*); Restart of a running tab (a question first) and of an exited one; nine starts (the ninth is
+refused); revoking the optional `process:git` in *Settings › Plugins* while a sandbox runs (the IDE ends the terminal without
+telling the page; the tab ends as *Exited* within about 15 s); the
 header's Apply, the Network and Libraries dialogs, image paste with a screenshot on the clipboard, OSC 52 copy
 (`printf '\e]52;c;%s\a' "$(printf 'žluťoučký' | base64)"` in a debug shell), a path link, session resume.

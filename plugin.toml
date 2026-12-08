@@ -10,16 +10,18 @@ wasm = "dist/plugin.wasm"
 activation = ["on-view:hole"]
 
 [capabilities]
-required = ["process:hole"]
+required = ["process:hole", "project.read"]
 optional = ["process:git"]
 
 [capabilities.reasons]
 "process:hole" = "Runs Hole: `hole start` in the tool window's terminals and `hole list`, `hole settings`, `hole modify` and `hole version` to show and change the sandboxes."
+"project.read" = "Reads the project's root folder: a sandbox starts there, and its Hole settings are checked for that folder before the start."
 "process:git" = "Lists the git worktrees of the project for the tool window's project label and for choosing where a favourite starts."
 
 [[contributes.views]]
 id = "hole"
 title = "Hole"
+icon = "icons/hole.svg"
 location = "bottom"
 web = "web/index.html"
 header = "none"

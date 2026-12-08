@@ -51,7 +51,7 @@ if [ -n "$version" ]; then
   echo "assembling $package_dir (version $version)"
   rm -rf "$package_dir"
   mkdir -p "$package_dir"
-  cp -R dist web LICENSE NOTICE "$package_dir/"
+  cp -R dist web icons LICENSE NOTICE "$package_dir/"
   sed "s/^version = \".*\"/version = \"$version\"/" plugin.toml >"$package_dir/plugin.toml"
   grep -qx "version = \"$version\"" "$package_dir/plugin.toml"
 fi

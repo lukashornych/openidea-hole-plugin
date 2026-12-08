@@ -19,7 +19,9 @@
 Minimal: every new crate or npm package needs a reason in the PR. Today the Rust code depends on the SDK and on
 `serde` / `serde_json`, which the SDK pulls in anyway; `serde_json` has `preserve_order`, so a settings file the
 plugin edits keeps its key order. Version, path and date matching is hand-written (no `regex`, `chrono`), and so are
-the test temporary directories (no `tempfile`). The page is built from source in this repository
+the test temporary directories (no `tempfile`). The page depends on Preact and xterm.js (`@xterm/xterm` with the
+`fit` and `unicode11` addons): OpenIDEA gives plugin pages no terminal, and its own terminal is built on xterm.js
+too. The page is built from source in this repository
 (marketplace rule: no bundled minified code); third-party code bundled into the page is listed in `NOTICE` with its
 licence. Markup or CSS copied from OpenIDEA's own components keeps its licence and goes into `NOTICE` too.
 

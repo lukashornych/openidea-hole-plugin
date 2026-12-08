@@ -1,7 +1,16 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { type InstanceInfo, type ListReply, type ProbeReply, parseReply, request } from "./protocol";
+import {
+  type InstanceInfo,
+  type ListReply,
+  type PrepareStartReply,
+  type ProbeReply,
+  agentSpec,
+  defaultConfig,
+  parseReply,
+  request,
+} from "./protocol";
 
 /** The fixtures shared with `crates/hole-plugin/src/protocol.rs`. */
 function fixture(name: string): unknown {
@@ -12,6 +21,36 @@ describe("protocol", () => {
   it("builds the requests of the fixtures", () => {
     expect(request("1", { type: "probe" })).toEqual(fixture("probe-request.json"));
     expect(request("2", { type: "list" })).toEqual(fixture("list-request.json"));
+  });
+
+  it("builds the start and notify requests of the fixtures", () => {
+    const config = {
+      ...defaultConfig(),
+      profile: "research",
+      libraries: [{ path: "~/lib", readWrite: true }],
+      agentArgs: "--model opus",
+    };
+    expect(agentSpec(config)).toBe("claude:research");
+    expect(request("3", { type: "prepareStart", config, mode: "agent", restart: false })).toEqual(
+      fixture("prepare-start-request.json"),
+    );
+    expect(
+      request("4", {
+        type: "notify",
+        level: "warning",
+        title: "Hole sandbox not started",
+        body: "At most 8 sandboxes can run in one window.",
+      }),
+    ).toEqual(fixture("notify-request.json"));
+  });
+
+  it("reads the prepare-start reply", () => {
+    const reply = parseReply(fixture("prepare-start-reply.json")) as unknown as PrepareStartReply;
+    expect(reply.program).toBe("hole");
+    expect(reply.env).toEqual({ TERM: "xterm-256color" });
+    expect(reply.instanceId).toBe("r8tq2c");
+    expect(reply.args.at(-1)).toBe("opus");
+    expect(reply.projectDirectory).toBe("/home/user/demo");
   });
 
   it("reads the probe reply", () => {

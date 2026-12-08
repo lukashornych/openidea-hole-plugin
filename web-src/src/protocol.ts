@@ -9,7 +9,61 @@
 
 export const PROTOCOL_VERSION = 1;
 
-export type Request = { type: "probe" } | { type: "list"; instanceId?: string };
+export type StartMode = "agent" | "debug";
+
+export type Level = "info" | "warning" | "error";
+
+export interface Library {
+  path: string;
+  readWrite: boolean;
+}
+
+/** Everything the user chooses for one start (`SandboxConfig` in `hole-core`). */
+export interface SandboxConfig {
+  agent: string;
+  profile: string;
+  projectPath: string;
+  withDocker: boolean;
+  unrestrictedNetwork: boolean;
+  trustProject: boolean;
+  dumpNetworkAccess: boolean;
+  rebuild: boolean;
+  updateAgents: boolean;
+  imagePaste: boolean;
+  libraries: Library[];
+  agentArgs: string;
+}
+
+/** The values a fresh New Sandbox dialog opens with (`SandboxConfig::default`). */
+export function defaultConfig(): SandboxConfig {
+  return {
+    agent: "claude",
+    profile: "",
+    projectPath: ".",
+    withDocker: false,
+    unrestrictedNetwork: false,
+    trustProject: false,
+    dumpNetworkAccess: false,
+    rebuild: false,
+    updateAgents: false,
+    imagePaste: true,
+    libraries: [],
+    agentArgs: "",
+  };
+}
+
+/** `agent` or `agent:profile`, as `hole start` takes it. */
+export function agentSpec(config: SandboxConfig): string {
+  const agent = config.agent.trim();
+  const profile = config.profile.trim();
+  return profile ? `${agent}:${profile}` : agent;
+}
+
+export type Request =
+  | { type: "probe" }
+  | { type: "list"; instanceId?: string }
+  | { type: "prepareStart"; config: SandboxConfig; mode: StartMode; restart: boolean }
+  | { type: "notify"; level: Level; title: string; body: string };
 
 export type RequestMessage = Request & { hole: 1; kind: "request"; id: string };
 
@@ -60,6 +114,19 @@ export interface ProbeReply {
 
 export interface ListReply {
   instances: InstanceInfo[];
+}
+
+/**
+ * The terminal program of a start. A failed `prepareStart` has already been shown to the user by the code;
+ * the page only starts nothing.
+ */
+export interface PrepareStartReply {
+  program: string;
+  args: string[];
+  env: Record<string, string>;
+  instanceId: string;
+  /** Absolute; null when the code could not resolve it. */
+  projectDirectory: string | null;
 }
 
 /** A reply of the code: the payload of the request's type, or an error. */

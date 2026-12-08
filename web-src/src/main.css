@@ -1,16 +1,209 @@
 /* The IDE sets the colours and fonts through --openidea-* variables on the frame's root. */
+html,
+body,
+#app {
+  height: 100%;
+}
+
 body {
   margin: 0;
+  overflow: hidden;
   background: var(--openidea-bg);
   color: var(--openidea-fg);
   font-family: var(--openidea-font-ui, sans-serif);
   font-size: var(--openidea-font-size, 13px);
 }
 
-.title {
-  margin: 0;
-  padding: 8px 12px;
-  min-height: var(--openidea-corner-inset-height, 0px);
+button {
+  font: inherit;
+  color: inherit;
+}
+
+button.link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--openidea-link);
+  cursor: pointer;
+}
+
+button.link:disabled {
+  color: var(--openidea-fg-muted);
+  cursor: default;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.window {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* The tab strip leaves the corner the IDE draws its own buttons in. */
+.tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-height: max(28px, var(--openidea-corner-inset-height, 0px));
   padding-right: var(--openidea-corner-inset-width, 0px);
-  font-size: inherit;
+  border-bottom: 1px solid var(--openidea-border);
+  overflow-x: auto;
+  flex: none;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 8px;
+  max-width: 320px;
+  cursor: pointer;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+
+.tab:hover {
+  background: var(--openidea-bg-hover);
+}
+
+.tab.selected {
+  border-bottom-color: var(--openidea-accent);
+}
+
+.tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tab-close,
+.tab-action {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--openidea-fg-muted);
+  padding: 0 6px;
+}
+
+.tab-close:hover,
+.tab-action:hover {
+  color: var(--openidea-fg);
+  background: var(--openidea-bg-hover);
+}
+
+.status-dot circle {
+  fill: #8c8f99;
+}
+.status-dot.starting circle {
+  fill: #d9a343;
+}
+.status-dot.running circle {
+  fill: #208a3c;
+}
+.status-dot.stopping circle {
+  fill: #d1323f;
+}
+[data-theme="dark"] .status-dot circle {
+  fill: #6f737a;
+}
+[data-theme="dark"] .status-dot.starting circle {
+  fill: #e5b550;
+}
+[data-theme="dark"] .status-dot.running circle {
+  fill: #5fb865;
+}
+[data-theme="dark"] .status-dot.stopping circle {
+  fill: #f27c7c;
+}
+
+.bug {
+  stroke: #b36b00;
+  flex: none;
+}
+[data-theme="dark"] .bug {
+  stroke: #e5b550;
+}
+
+.tab-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--openidea-border);
+  flex: none;
+}
+
+.header .status {
+  display: flex;
+  gap: 8px;
+  color: var(--openidea-fg-muted);
+}
+
+.header .status.exited {
+  color: var(--openidea-danger);
+}
+
+.header .toolbar {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+
+.terminal {
+  flex: 1;
+  min-height: 0;
+  padding: 2px 0 0 4px;
+}
+
+.empty {
+  padding: 12px 16px;
+  padding-right: max(16px, var(--openidea-corner-inset-width, 0px));
+}
+
+.empty p {
+  margin: 0 0 6px;
+}
+
+.empty .notice {
+  color: var(--openidea-warning);
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 30%);
+}
+
+.dialog {
+  max-width: 480px;
+  padding: 16px;
+  background: var(--openidea-bg-elevated);
+  border: 1px solid var(--openidea-border);
+  border-radius: 6px;
+}
+
+.dialog .buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.dialog button.primary {
+  background: var(--openidea-accent);
+  color: var(--openidea-fg-on-accent);
+  border: none;
+  border-radius: 4px;
+  padding: 4px 12px;
 }

@@ -8,7 +8,7 @@ pub mod router;
 use openidea_plugin::views::{View, ViewEvent, Viewport, Views};
 use openidea_plugin::{Error, Invocation, LogLevel, Plugin, host, register_plugin};
 
-use crate::host_runner::{CALL_BUDGET, HostCliRunner};
+use crate::host_runner::HostCliRunner;
 
 /// The id of the bottom tool window (`[[contributes.views]]` in `plugin.toml`).
 pub const VIEW: &str = "hole";
@@ -48,16 +48,14 @@ impl Views for HolePlugin {
         if view != VIEW {
             return Err(Error::NotFound(view.into()));
         }
-        if let ViewEvent::Message(text) = event {
-            let runner = HostCliRunner::for_call(CALL_BUDGET);
-            if let Some(reply) = router::handle_message(&runner, &text)
-                && let Err(e) = host::post_view_message(VIEW, &reply)
-            {
-                host::log(
-                    LogLevel::Warn,
-                    &format!("Could not answer the Hole tool window: {e}"),
-                );
-            }
+        if let ViewEvent::Message(text) = event
+            && let Some(reply) = router::handle_message(HostCliRunner::for_call, &text)
+            && let Err(e) = host::post_view_message(VIEW, &reply)
+        {
+            host::log(
+                LogLevel::Warn,
+                &format!("Could not answer the Hole tool window: {e}"),
+            );
         }
         Ok(())
     }

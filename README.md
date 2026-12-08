@@ -3,7 +3,8 @@
 Start, manage and switch between [Hole](https://github.com/lukashornych/hole) sandboxes directly from
 [OpenIDEA](https://github.com/l0ng-ai/openidea).
 
-> **Status: in development.** The plugin installs and shows an empty *Hole* tool window; the features below arrive
+> **Status: in development.** The *Hole* tool window starts sandboxes in terminal tabs (for now always `claude` in
+> the project root: the New Sandbox dialog comes later), restarts and closes them; the other features below arrive
 > milestone by milestone. A [plugin for JetBrains IDEs](https://github.com/lukashornych/jetbrains-ide-hole-plugin)
 > with the same behaviour exists already.
 
@@ -36,6 +37,7 @@ OpenIDEA asks you to grant each capability at installation. Optional ones can be
 | Capability | Required | Why |
 |---|---|---|
 | Run `hole` (`process:hole`) | yes | Runs Hole: `hole start` in the tool window's terminals and `hole list`, `hole settings`, `hole modify` and `hole version` to show and change the sandboxes. Without it the plugin cannot do anything. |
+| Read the project (`project.read`) | yes | Reads the project's root folder: a sandbox starts there, and its Hole settings are checked for that folder before the start. |
 | Run `git` (`process:git`) | no | Lists the git worktrees of the project for the tool window's project label and for choosing where a favourite starts. Without it the project folder name is shown and no worktrees are offered. |
 
 More capabilities are listed here, with the reason, when the feature that needs them is added.
@@ -56,6 +58,8 @@ These come from OpenIDEA's plugin platform; the plugin cannot work around them.
 - **A very fast burst of output** (more than 256 Ki characters faster than the tool window can take them, such as
   `cat` of a large file in a debug shell) ends the sandbox. Ordinary output, image builds and agents are not
   affected.
+- **Pasting more than 64 Ki characters** while the program in the sandbox does not read its input (for example during
+  an image build) ends the sandbox.
 
 ## Contributing
 

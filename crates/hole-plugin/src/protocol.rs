@@ -5,8 +5,12 @@
 //! a plugin message never has an `op` key: it is `{"hole": 1, "kind": "request" | "reply" | "event",
 //! "id"?, "type"?, …}`, and anything without `"hole": 1` is not the plugin's.
 
+use std::collections::BTreeMap;
+
+use hole_core::hole::command::StartMode;
+use hole_core::hole::start::PreparedStart;
 use hole_core::hole::version::HoleCapability;
-use hole_core::model::InstanceInfo;
+use hole_core::model::{InstanceInfo, SandboxConfig};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -34,6 +38,32 @@ pub enum Request {
         #[serde(default)]
         instance_id: Option<String>,
     },
+    /// Probe Hole, resolve the settings and build `hole start` for the page to run in a terminal.
+    /// Reply: [`PrepareStartReply`]. A failure is always shown to the user by the code (a notification);
+    /// the error reply only tells the page that nothing may start.
+    #[serde(rename_all = "camelCase")]
+    PrepareStart {
+        config: SandboxConfig,
+        mode: StartMode,
+        /// A restart of an existing tab (only the texts differ).
+        #[serde(default)]
+        restart: bool,
+    },
+    /// Show a notification in the window. Reply: no payload.
+    Notify {
+        level: Level,
+        title: String,
+        body: String,
+    },
+}
+
+/// The level of a notification.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Level {
+    Info,
+    Warning,
+    Error,
 }
 
 /// The reply to [`Request::Probe`].
@@ -47,6 +77,28 @@ pub struct ProbeReply {
 pub struct ListReply {
     pub instances: Vec<InstanceInfo>,
 }
+
+/// The reply to [`Request::PrepareStart`]: the program, arguments and added environment of the terminal.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrepareStartReply {
+    pub program: String,
+    /// Variables added to the terminal's environment (the PTY environment has no `TERM`).
+    pub env: BTreeMap<String, String>,
+    #[serde(flatten)]
+    pub prepared: PreparedStart,
+}
+
+impl std::fmt::Debug for PrepareStartReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // the arguments hold the agent arguments, which may hold secrets
+        write!(f, "PrepareStartReply({:?})", self.prepared)
+    }
+}
+
+/// A reply without a payload.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Empty {}
 
 /// What a message of a page is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,6 +124,7 @@ pub fn parse_incoming(text: &str) -> Incoming {
     let id = message.get("id").and_then(Value::as_str).map(str::to_owned);
     match serde_json::from_value::<RequestMessage>(Value::Object(message)) {
         Ok(request) => Incoming::Request(request),
+        // serde's message can quote a value of the request (agent arguments): it is never logged
         Err(e) => Incoming::Malformed {
             id,
             error: format!("Malformed request: {e}"),
@@ -148,6 +201,68 @@ mod tests {
                     instance_id: Some("r8tq2c".into())
                 }
             })
+        );
+    }
+
+    #[test]
+    fn start_and_notify_fixtures_parse() {
+        let Incoming::Request(RequestMessage {
+            id,
+            request:
+                Request::PrepareStart {
+                    config,
+                    mode,
+                    restart,
+                },
+        }) = parse_incoming(&fixture("prepare-start-request.json"))
+        else {
+            panic!("expected prepareStart");
+        };
+        assert_eq!(id, "3");
+        assert_eq!((mode, restart), (StartMode::Agent, false));
+        assert_eq!(config.agent_spec(), "claude:research");
+        assert_eq!(config.libraries[0].to_argument(), "~/lib:rw");
+        assert_eq!(config.agent_args, "--model opus");
+        assert_eq!(
+            parse_incoming(&fixture("notify-request.json")),
+            Incoming::Request(RequestMessage {
+                id: "4".into(),
+                request: Request::Notify {
+                    level: Level::Warning,
+                    title: "Hole sandbox not started".into(),
+                    body: "At most 8 sandboxes can run in one window.".into()
+                }
+            })
+        );
+        let args: Vec<String> = [
+            "start",
+            "claude:research",
+            ".",
+            "--library",
+            "~/lib:rw",
+            "--instance-id",
+            "r8tq2c",
+            "--",
+            "--model",
+            "opus",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        assert_eq!(
+            json(&reply(
+                "3",
+                &PrepareStartReply {
+                    program: "hole".into(),
+                    env: BTreeMap::from([("TERM".to_owned(), "xterm-256color".to_owned())]),
+                    prepared: PreparedStart {
+                        instance_id: "r8tq2c".into(),
+                        args,
+                        project_directory: Some("/home/user/demo".into()),
+                    },
+                }
+            )),
+            json(&fixture("prepare-start-reply.json"))
         );
     }
 

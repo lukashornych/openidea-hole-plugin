@@ -57,6 +57,14 @@ and `pty-error {error}` (`src/features/plugins/views/ptyBridge.ts`).
   so the plugin adds `TERM=xterm-256color` (item 7). Children get the IDE's environment plus the login shell's,
   read at IDE start and on *File › Reload Environment*.
 - **At most 8 sessions per plugin per window**, pending spawns included; 256 arguments of 4 KiB; 64 added variables.
+  A killed session frees its slot once the host's kill call returns (the process gets its hangup at once; the kill
+  1.5 s later runs on its own), so a spawn right after a kill may still be refused at 8.
+- **Errors are localised and do not always end the session:** an invalid request leaves it running, the output and
+  input limits and a failed write end it. The page never branches on the text and ends the session on any error.
+- **Input:** more than 64 Ki UTF-16 units of input the program has not taken yet end the session; there is no ack.
+- **Keys:** a key with Ctrl, Cmd or Alt (except the editing keys A, C, V, X, Z, Y) and F-keys go to the IDE after the
+  page's handlers, unless a handler called `preventDefault` — xterm.js does for the keys it handles
+  (`src/features/plugins/views/frame-bridge.js`).
 - **`pty-kill`** sends a hangup to the process group and a kill 1.5 s later. **The page gets no `pty-exit` for a
   killed session**: the bridge drops the session at once (`stop`). A `hole start` killed this way is torn down by
   Hole in about 2 s (`stopping`, then gone from `hole list`, item 1).
@@ -83,6 +91,10 @@ disappearing from `hole list` — never from `pty-exit` alone.
 
 - The user grants every capability at installation (or when a new version asks for more); optional ones can be
   refused and revoked later. A gated call without its capability returns `Error::Denied("<capability>")`.
+- **A new capability switches the plugin off until the user allows it** (also for a linked folder): its
+  contributions — the *Hole* tool window — disappear, and *Settings › Plugins* shows it as *Needs permission* with
+  *Review Permissions…* (`crates/ide-host/src/plugins/mod.rs`, `NeedsConsent`). Add the capabilities a change needs
+  in one manifest change.
 - `[capabilities.reasons]` (API 1.19): *Settings › Plugins › <plugin> › Permissions* shows the IDE's description and
   below it *The plugin says:* with the plugin's sentence (item 8).
 - **`process:<program>`** resolves the program on the login shell's `PATH` and pins its content hash; a replaced

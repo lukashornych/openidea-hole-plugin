@@ -1,0 +1,405 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type InstanceInfo, type PrepareStartReply, type SandboxConfig, type StartMode, defaultConfig } from "../protocol";
+import type { PtyHandlers, SpawnRequest } from "../terminal/ptyClient";
+import {
+  GONE_GRACE_MS,
+  KILL_SETTLE_MS,
+  MAX_SANDBOXES,
+  type Pty,
+  SessionManager,
+  type StartServices,
+  type Terminals,
+  reportsInstanceIdConflict,
+} from "./manager";
+import { FAST_INTERVAL_MS, MetadataPoller } from "./poller";
+import { deferred, instance } from "./testing";
+
+class FakePty implements Pty {
+  sessions = new Map<string, { request: SpawnRequest; handlers: PtyHandlers }>();
+  killed: string[] = [];
+  inputs: [string, string][] = [];
+  refuse = false;
+
+  spawn(sessionId: string, request: SpawnRequest, handlers: PtyHandlers): boolean {
+    if (this.refuse) return false;
+    this.sessions.set(sessionId, { request, handlers });
+    return true;
+  }
+  input(sessionId: string, data: string): void {
+    this.inputs.push([sessionId, data]);
+  }
+  resize(): void {}
+  kill(sessionId: string): void {
+    this.killed.push(sessionId);
+    this.sessions.delete(sessionId);
+  }
+  /** The newest live session. */
+  last(): { id: string; request: SpawnRequest; handlers: PtyHandlers } {
+    const [id, session] = [...this.sessions].at(-1)!;
+    return { id, ...session };
+  }
+  exit(sessionId: string, code: number | null): void {
+    const session = this.sessions.get(sessionId)!;
+    this.sessions.delete(sessionId);
+    session.handlers.exit(code);
+  }
+}
+
+class FakeTerminals implements Terminals {
+  written = new Map<string, string>();
+  resets: string[] = [];
+  disposed: string[] = [];
+  write(tabId: string, data: string): void {
+    this.written.set(tabId, (this.written.get(tabId) ?? "") + data);
+  }
+  reset(tabId: string): void {
+    this.resets.push(tabId);
+    this.written.set(tabId, "");
+  }
+  dispose(tabId: string): void {
+    this.disposed.push(tabId);
+  }
+  size(): { cols: number; rows: number } {
+    return { cols: 120, rows: 30 };
+  }
+}
+
+let ids = 0;
+
+function prepared(instanceId = `id${String(++ids).padStart(4, "0")}`): PrepareStartReply {
+  return {
+    program: "hole",
+    args: ["start", "claude", ".", "--instance-id", instanceId],
+    env: { TERM: "xterm-256color" },
+    instanceId,
+    projectDirectory: "/home/user/demo",
+  };
+}
+
+describe("SessionManager", () => {
+  let pty: FakePty;
+  let terminals: FakeTerminals;
+  let listed: InstanceInfo[];
+  let notifications: string[];
+  let prepares: { config: SandboxConfig; mode: StartMode; restart: boolean }[];
+  let answer: (restart: boolean) => Promise<PrepareStartReply | null>;
+  let manager: SessionManager;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    pty = new FakePty();
+    terminals = new FakeTerminals();
+    listed = [];
+    notifications = [];
+    prepares = [];
+    answer = () => Promise.resolve(prepared());
+    const services: StartServices = {
+      prepare: (config, mode, restart) => {
+        prepares.push({ config, mode, restart });
+        return answer(restart);
+      },
+      notify: (_level, title, body) => notifications.push(`${title}: ${body}`),
+    };
+    // one interval, so a test advances one poll at a time
+    const poller = new MetadataPoller(() => Promise.resolve(listed), FAST_INTERVAL_MS, FAST_INTERVAL_MS);
+    manager = new SessionManager(services, pty, poller, terminals, () => Date.now());
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function started(mode: StartMode = "agent") {
+    await manager.start(defaultConfig(), mode);
+    await vi.advanceTimersByTimeAsync(0);
+    const view = manager.views().at(-1)!;
+    return { view, session: pty.last() };
+  }
+
+  async function poll(...infos: InstanceInfo[]) {
+    listed = infos;
+    await vi.advanceTimersByTimeAsync(FAST_INTERVAL_MS);
+  }
+
+  it("opens a selected tab running the prepared program and follows Hole's status", async () => {
+    const { view, session } = await started();
+    expect(session.request).toEqual({
+      program: "hole",
+      args: ["start", "claude", ".", "--instance-id", view.instanceId],
+      env: { TERM: "xterm-256color" },
+      cols: 120,
+      rows: 30,
+    });
+    expect(manager.selected()).toBe(view.id);
+    expect(view.state).toBe("starting");
+    expect(SessionManager.folderOf(view)).toBe("demo");
+
+    await poll(instance(view.instanceId, "running"));
+    expect(manager.views()[0].state).toBe("running");
+    await poll(instance(view.instanceId, "stopping"));
+    expect(manager.views()[0].state).toBe("stopping");
+
+    session.handlers.data("hello");
+    expect(terminals.written.get(view.id)).toBe("hello");
+    manager.input(view.id, "x");
+    expect(pty.inputs).toEqual([[session.id, "x"]]);
+  });
+
+  it("opens no tab when the code refuses the start", async () => {
+    answer = () => Promise.resolve(null);
+    await manager.start(defaultConfig(), "agent");
+    expect(manager.views()).toEqual([]);
+    expect(pty.sessions.size).toBe(0);
+  });
+
+  it("closes the tab when the program ends with 0 and keeps it exited otherwise", async () => {
+    const first = await started();
+    pty.exit(first.session.id, 0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manager.views()).toEqual([]);
+    expect(terminals.disposed).toEqual([first.view.id]);
+
+    const second = await started();
+    pty.exit(second.session.id, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manager.views()[0]).toMatchObject({ state: "exited", exitCode: 1 });
+    manager.close(second.view.id);
+    expect(manager.views()).toEqual([]);
+  });
+
+  it("ends a live program on close and selects the previously selected tab", async () => {
+    const a = await started();
+    const b = await started();
+    const c = await started();
+    manager.select(a.view.id);
+    manager.select(c.view.id);
+    manager.close(c.view.id);
+    expect(pty.killed).toEqual([c.session.id]);
+    expect(manager.selected()).toBe(a.view.id);
+    manager.close(a.view.id);
+    expect(manager.selected()).toBe(b.view.id);
+  });
+
+  it("retries once with a new instance ID when Hole refuses the ID", async () => {
+    const { view, session } = await started();
+    session.handlers.data(`\u001b[0;31m[ERROR] instance ID '${view.instanceId}' is already in use by /x\u001b[0m\r\n`);
+    pty.exit(session.id, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    const retried = manager.views()[0];
+    expect(retried.state).toBe("starting");
+    expect(retried.instanceId).not.toBe(view.instanceId);
+
+    const again = pty.last();
+    again.handlers.data(`[ERROR] instance ID '${retried.instanceId}' has leftovers of an abandoned sandbox\n`);
+    pty.exit(again.id, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manager.views()[0]).toMatchObject({ state: "exited", exitCode: 1 });
+    expect(prepares).toHaveLength(2);
+  });
+
+  it("recognises Hole's refusals of an instance ID only", () => {
+    expect(reportsInstanceIdConflict("[ERROR] instance ID 'r8tq2c' is already in use by /x", "r8tq2c")).toBe(true);
+    expect(reportsInstanceIdConflict("[ERROR] instance ID 'aaaaaa' is already in use by /x", "r8tq2c")).toBe(false);
+    expect(reportsInstanceIdConflict("[ERROR] invalid instance ID 'BAD'", "BAD")).toBe(false);
+  });
+
+  it("ends a tab whose instance left hole list without an exit, after a grace period", async () => {
+    const { view, session } = await started();
+    await poll();
+    await vi.advanceTimersByTimeAsync(GONE_GRACE_MS * 2);
+    // never seen: not gone
+    expect(manager.views()[0].state).toBe("starting");
+
+    await poll(instance(view.instanceId, "running"));
+    await poll();
+    await vi.advanceTimersByTimeAsync(GONE_GRACE_MS - 1);
+    expect(manager.views()[0].state).toBe("running");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(manager.views()[0]).toMatchObject({ state: "exited", exitCode: null });
+    expect(pty.killed).toEqual([session.id]);
+  });
+
+  it("closes normally when the exit follows the instance leaving hole list", async () => {
+    const { view, session } = await started();
+    await poll(instance(view.instanceId, "stopping"));
+    await poll();
+    pty.exit(session.id, 0);
+    await vi.advanceTimersByTimeAsync(GONE_GRACE_MS);
+    expect(manager.views()).toEqual([]);
+  });
+
+  it("restarts a running tab only after the start is prepared, with a new ID in the same tab", async () => {
+    const { view, session } = await started();
+    await poll(instance(view.instanceId, "running"));
+    const next = deferred<PrepareStartReply | null>();
+    answer = () => next.promise;
+    expect(manager.restart(view.id)).toBe(true);
+    expect(manager.restart(view.id)).toBe(false);
+    expect(manager.views()[0].restartingSince).toBeDefined();
+    // the old sandbox runs while the start is prepared
+    expect(pty.killed).toEqual([]);
+
+    next.resolve(prepared("newid1"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pty.killed).toEqual([session.id]);
+    expect(manager.restart(view.id)).toBe(false);
+    await vi.advanceTimersByTimeAsync(KILL_SETTLE_MS);
+    // cleared only once the new program runs
+    expect(terminals.resets).toEqual([view.id]);
+    const restarted = manager.views()[0];
+    expect(restarted).toMatchObject({ id: view.id, state: "starting", instanceId: "newid1", restartingSince: undefined });
+    expect(prepares.at(-1)?.restart).toBe(true);
+  });
+
+  it("leaves a running sandbox alone when the restart is refused", async () => {
+    const { view, session } = await started();
+    await poll(instance(view.instanceId, "running"));
+    answer = () => Promise.resolve(null);
+    manager.restart(view.id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manager.views()[0]).toMatchObject({ state: "running", restartingSince: undefined });
+    expect(pty.killed).toEqual([]);
+    expect(pty.sessions.has(session.id)).toBe(true);
+  });
+
+  it("refuses a restart while starting and relaunches an exited tab without ending anything", async () => {
+    const { view, session } = await started();
+    expect(manager.restart(view.id)).toBe(false);
+    pty.exit(session.id, 2);
+    await vi.advanceTimersByTimeAsync(0);
+    answer = () => Promise.resolve(null);
+    expect(manager.restart(view.id)).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    // the old exit code stays
+    expect(manager.views()[0]).toMatchObject({ state: "exited", exitCode: 2 });
+    answer = () => Promise.resolve(prepared("again1"));
+    manager.restart(view.id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manager.views()[0]).toMatchObject({ state: "starting", instanceId: "again1" });
+  });
+
+  it("goes on with a restart when the old program ends meanwhile, and closing wins", async () => {
+    const { view, session } = await started();
+    await poll(instance(view.instanceId, "running"));
+    const next = deferred<PrepareStartReply | null>();
+    answer = () => next.promise;
+    manager.restart(view.id);
+    pty.exit(session.id, 0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manager.views()).toHaveLength(1);
+    next.resolve(prepared("after1"));
+    await vi.advanceTimersByTimeAsync(KILL_SETTLE_MS);
+    expect(manager.views()[0]).toMatchObject({ state: "starting", instanceId: "after1" });
+
+    const pending = deferred<PrepareStartReply | null>();
+    answer = () => pending.promise;
+    pty.exit(pty.last().id, 3);
+    await vi.advanceTimersByTimeAsync(0);
+    manager.restart(view.id);
+    manager.close(view.id);
+    pending.resolve(prepared("late01"));
+    await vi.advanceTimersByTimeAsync(KILL_SETTLE_MS);
+    expect(manager.views()).toEqual([]);
+    // nothing is spawned for a closed tab
+    expect([...pty.sessions.keys()]).toEqual([]);
+  });
+
+  it("ends the tab when a refused restart follows an exit during the preparation", async () => {
+    const { view, session } = await started();
+    await poll(instance(view.instanceId, "running"));
+    const next = deferred<PrepareStartReply | null>();
+    answer = () => next.promise;
+    manager.restart(view.id);
+    pty.exit(session.id, 4);
+    next.resolve(null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manager.views()[0]).toMatchObject({ state: "exited", exitCode: 4 });
+  });
+
+  it("starts at most eight sandboxes and reports a host error", async () => {
+    for (let i = 0; i < MAX_SANDBOXES; i++) await started();
+    await manager.start(defaultConfig(), "agent");
+    expect(manager.views()).toHaveLength(MAX_SANDBOXES);
+    expect(notifications).toEqual(["Hole sandbox not started: At most 8 sandboxes can run in one window."]);
+
+    const last = pty.last();
+    last.handlers.error("PTY output limit exceeded");
+    expect(manager.views().at(-1)).toMatchObject({ state: "exited", exitCode: null });
+    expect(notifications.at(-1)).toBe("Hole sandbox not started: The Hole process could not be started: PTY output limit exceeded");
+  });
+
+  it("drops output and exits of an earlier program of the tab", async () => {
+    const { view, session } = await started();
+    await poll(instance(view.instanceId, "running"));
+    manager.restart(view.id);
+    await vi.advanceTimersByTimeAsync(KILL_SETTLE_MS);
+    session.handlers.data("stale");
+    session.handlers.exit(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(terminals.written.get(view.id)).toBe("");
+    expect(manager.views()[0].state).toBe("starting");
+  });
+
+  it("refuses a restart while a refused instance ID is retried, so no second program starts", async () => {
+    const { view, session } = await started();
+    await poll(instance(view.instanceId, "running"));
+    const retry = deferred<PrepareStartReply | null>();
+    answer = () => retry.promise;
+    session.handlers.data(`[ERROR] instance ID '${view.instanceId}' is already in use by /x\n`);
+    pty.exit(session.id, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manager.restart(view.id)).toBe(false);
+    retry.resolve(prepared("retry1"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pty.sessions.size).toBe(1);
+    expect(manager.views()[0].instanceId).toBe("retry1");
+  });
+
+  it("closes the tab when a refused restart follows an exit with 0", async () => {
+    const { view, session } = await started();
+    await poll(instance(view.instanceId, "running"));
+    const next = deferred<PrepareStartReply | null>();
+    answer = () => next.promise;
+    manager.restart(view.id);
+    pty.exit(session.id, 0);
+    next.resolve(null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manager.views()).toEqual([]);
+  });
+
+  it("keeps the old exit code when a relaunch cannot be spawned", async () => {
+    const { view, session } = await started();
+    pty.exit(session.id, 5);
+    await vi.advanceTimersByTimeAsync(0);
+    pty.refuse = true;
+    manager.restart(view.id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(manager.views()[0]).toMatchObject({ state: "exited", exitCode: 5 });
+    expect(terminals.resets).toEqual([]);
+  });
+
+  it("does not relaunch an exited tab when eight sandboxes run", async () => {
+    const first = await started();
+    pty.exit(first.session.id, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    for (let i = 0; i < MAX_SANDBOXES; i++) await started();
+    expect(manager.restart(first.view.id)).toBe(false);
+    expect(notifications.at(-1)).toBe("Hole sandbox not started: At most 8 sandboxes can run in one window.");
+  });
+
+  it("tells the UI while a start is prepared", async () => {
+    const next = deferred<PrepareStartReply | null>();
+    answer = () => next.promise;
+    const start = manager.start(defaultConfig(), "agent");
+    expect(manager.isStarting()).toBe(true);
+    next.resolve(null);
+    await start;
+    expect(manager.isStarting()).toBe(false);
+  });
+
+  it("records the agent's terminal title", async () => {
+    const { view } = await started("debug");
+    manager.setAgentTitle(view.id, "✳ Fix");
+    expect(manager.views()[0]).toMatchObject({ agentTitle: "✳ Fix", mode: "debug" });
+  });
+});

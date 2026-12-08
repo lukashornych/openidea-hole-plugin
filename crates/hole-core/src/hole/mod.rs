@@ -12,6 +12,7 @@ pub mod locator;
 pub mod modify;
 pub mod resolve;
 pub mod settings;
+pub mod start;
 pub mod version;
 
 use std::time::Duration;

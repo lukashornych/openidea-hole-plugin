@@ -98,6 +98,10 @@ The empty state follows saved favourites at once.
 
 > **OpenIDEA:** "at once" holds in the window where the favourites were saved. The Hole tool windows of other IDE
 > windows reload the favourites when they become visible or get the focus.
+>
+> *Until the New Sandbox dialog and the favourites are implemented,* *New Sandbox…* and `+` start `claude` in the
+> project root (Shift+click: in a debug shell), and the empty state shows no favourites and no *Edit Favourites…*;
+> when Hole cannot start, the reason follows *New Sandbox…*, which is then disabled.
 
 ### Starting a favourite
 
@@ -826,6 +830,15 @@ before it. The plugin never writes Ctrl-C (`0x03`) to the terminal.
 > **OpenIDEA:** stops are terminal ends instead of SIGINT (see *Stopping*): no *Force Stop*, no 130 exit code to
 > ignore, no shell environment read on restart, the old instance ID is never reused. The last bullet is new (see
 > [Known limitations](#known-limitations)).
+>
+> - **The IDE ends the terminal without telling the plugin** (the last bullet): the tab notices that its instance
+>   left `hole list` (once Hole had reported it) and, unless the terminal reports its end within 5 s, ends as
+>   *Exited* without a code; a sandbox the IDE ended before Hole reported it stays *starting* until it is closed.
+> - **The IDE refuses or ends a terminal** (e.g. its output limit): the tab ends as *Exited*, and a notification
+>   says *The Hole process could not be started: <the IDE's reason>* (nothing was printed yet) or *The sandbox's
+>   terminal ended: <the IDE's reason>*.
+> - **A restart prepares the new start first** (the probe and `hole settings resolve`) and ends the running sandbox
+>   only when that succeeded; a running sandbox is asked about in the tool window itself.
 
 ## Known limitations
 
@@ -843,7 +856,10 @@ before it. The plugin never writes Ctrl-C (`0x03`) to the terminal.
 6. **A fast burst of output ends the sandbox**: more than 256 Ki characters of terminal output queued in the IDE ends
    the terminal, whatever the page does (e.g. `cat` of a large file in a debug shell). Ordinary output, image builds
    and large listings stay below it.
-7. **Files outside the IDE project** open in the system editor, not in an IDE editor; settings edits made by the
+7. **A large paste can end the sandbox**: more than 64 Ki characters of input the program has not read yet end the
+   terminal (e.g. a long paste during an image build); the plugin sends input in small portions, but the IDE does not
+   tell it how much the program has read.
+8. **Files outside the IDE project** open in the system editor, not in an IDE editor; settings edits made by the
    plugin cannot be undone in the IDE.
-8. **Favourites stay on this machine** (not shared through version control, not roamed); moving or renaming a
+9. **Favourites stay on this machine** (not shared through version control, not roamed); moving or renaming a
    project folder leaves its project favourites behind.

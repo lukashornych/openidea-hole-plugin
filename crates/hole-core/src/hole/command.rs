@@ -44,7 +44,8 @@ pub fn builtin_agent_args(agent: &str) -> &'static [&'static str] {
 }
 
 /// What `hole start` runs in the sandbox.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum StartMode {
     /// The agent, with the agent arguments.
     Agent,

@@ -1,0 +1,11 @@
+{
+  "hole": 1,
+  "kind": "reply",
+  "id": "3",
+  "ok": true,
+  "program": "hole",
+  "env": {"TERM": "xterm-256color"},
+  "instanceId": "r8tq2c",
+  "args": ["start", "claude:research", ".", "--library", "~/lib:rw", "--instance-id", "r8tq2c", "--", "--model", "opus"],
+  "projectDirectory": "/home/user/demo"
+}
