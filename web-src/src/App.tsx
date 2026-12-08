@@ -1,6 +1,6 @@
 /** The Hole tool window: the tab strip, the selected tab's header and terminal, or the empty state. */
 import { type ComponentChildren, Fragment, type JSX } from "preact";
-import { useEffect, useMemo, useReducer, useState } from "preact/hooks";
+import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { type EmptyStateLine, type Favourite, type Favourites, emptyState } from "./favourites/model";
 import type { HoleCapability, Scope, SettingsFile, StartMode } from "./protocol";
 import { type SessionManager, type TabView, SessionManager as Manager } from "./session/manager";
@@ -82,16 +82,20 @@ export function App(props: AppProps) {
   panes.sync(
     tabs.map((tab) => tab.id),
     selected,
+    starting,
   );
-  const [, relayout] = useReducer((n: number, _: void) => n + 1, 0);
+  const [layout, relayout] = useReducer((n: number, _: void) => n + 1, 0);
   const [menu, setMenu] = useState<{ tabId: string; x: number; y: number }>();
-  const [dragging, setDragging] = useState<string>();
+  const [dragged, setDragging] = useState<string>();
+  // a tab that ended while it was dragged is no longer dragged (its node, and with it `dragend`, is gone)
+  const dragging = dragged && tabs.some((tab) => tab.id === dragged) ? dragged : undefined;
   const [dropEdge, setDropEdge] = useState<{ pane: string; edge?: Edge }>();
 
-  // after the render that showed the tab's terminal
+  // after the render that showed the tab's terminal; a changed layout re-creates the pane elements, which takes
+  // the focus out of the terminal
   useEffect(() => {
     if (selected) terminals.focus(selected);
-  }, [selected, terminals]);
+  }, [selected, terminals, layout]);
 
   useEffect(() => {
     if (!props.restartOffer) return;
@@ -164,6 +168,14 @@ export function App(props: AppProps) {
     setDragging(undefined);
     setDropEdge(undefined);
   };
+  /** A drop: the layout changes and the dropped tab is the selected one (and so the one its pane shows). */
+  const drop = (move: () => void) => {
+    const tab = dragging;
+    move();
+    endDrag();
+    if (tab) manager.select(tab);
+    relayout();
+  };
   const edgeAt = (e: DragEvent, element: HTMLElement): Edge | undefined => {
     const box = element.getBoundingClientRect();
     const x = (e.clientX - box.left) / box.width;
@@ -192,6 +204,11 @@ export function App(props: AppProps) {
                     const size = node.direction === "row" ? container.clientWidth : container.clientHeight;
                     let last = node.direction === "row" ? e.clientX : e.clientY;
                     const move = (m: MouseEvent) => {
+                      // the button was released outside the window
+                      if (m.buttons === 0) {
+                        up();
+                        return;
+                      }
                       const at = node.direction === "row" ? m.clientX : m.clientY;
                       if (size > 0) panes.resize(node.id, i - 1, (at - last) / size);
                       last = at;
@@ -225,9 +242,7 @@ export function App(props: AppProps) {
         }}
         onDrop={(e) => {
           e.preventDefault();
-          if (dragging) panes.moveTo(dragging, pane.id, pane.tabs.length);
-          endDrag();
-          relayout();
+          if (dragging) drop(() => panes.moveTo(dragging, pane.id, pane.tabs.length));
         }}
       >
         {pane.tabs.map((id, index) => {
@@ -239,15 +254,16 @@ export function App(props: AppProps) {
               tab={tab}
               selected={id === pane.shown}
               focused={id === selected}
-              onSelect={() => manager.select(id)}
+              onSelect={() => {
+                panes.userSelected();
+                manager.select(id);
+              }}
               onClose={() => manager.close(id)}
               onMenu={(x, y) => setMenu({ tabId: id, x, y })}
               onDragStart={() => setDragging(id)}
               onDragEnd={endDrag}
               onDrop={() => {
-                if (dragging) panes.moveTo(dragging, pane.id, index);
-                endDrag();
-                relayout();
+                if (dragging) drop(() => panes.moveTo(dragging, pane.id, index));
               }}
             />
           );
@@ -311,10 +327,10 @@ export function App(props: AppProps) {
               onDrop={(e) => {
                 e.preventDefault();
                 const edge = edgeAt(e, e.currentTarget);
-                if (edge) panes.moveToEdge(dragging, pane.id, edge);
-                else panes.moveTo(dragging, pane.id, pane.tabs.length);
-                endDrag();
-                relayout();
+                // dropped inside its own pane away from the edges: nothing moves
+                if (edge) drop(() => panes.moveToEdge(dragging, pane.id, edge));
+                else if (!pane.tabs.includes(dragging)) drop(() => panes.moveTo(dragging, pane.id, pane.tabs.length));
+                else endDrag();
               }}
             />
           )}
@@ -409,7 +425,8 @@ function TabButton(props: TabButtonProps) {
       aria-selected={props.selected}
       draggable
       onDragStart={(e) => {
-        e.dataTransfer?.setData("text/plain", tab.id);
+        // a type of its own, so a drop into an editor inserts nothing
+        e.dataTransfer?.setData("application/x-hole-tab", tab.id);
         props.onDragStart?.();
       }}
       onDragEnd={() => props.onDragEnd?.()}
@@ -570,21 +587,37 @@ interface MenuItem {
 
 /** The context menu of a tab, at the mouse pointer; Escape or a click elsewhere closes it. */
 function TabMenu(props: { x: number; y: number; items: MenuItem[]; onClose(): void; onRun(run: () => void): void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState({ x: props.x, y: props.y });
   useEffect(() => {
+    // kept inside the tool window, which may be short
+    const element = box.current;
+    if (element) {
+      setAt({
+        x: Math.max(0, Math.min(props.x, window.innerWidth - element.offsetWidth)),
+        y: Math.max(0, Math.min(props.y, window.innerHeight - element.offsetHeight)),
+      });
+    }
     const close = (e: Event) => {
-      if (e instanceof KeyboardEvent && e.key !== "Escape") return;
-      if (e instanceof KeyboardEvent) e.preventDefault();
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== "Escape") return;
+        // the terminal would send the Escape to the agent
+        e.preventDefault();
+        e.stopPropagation();
+      }
       props.onClose();
     };
     document.addEventListener("keydown", close, true);
     document.addEventListener("mousedown", close);
+    window.addEventListener("blur", close);
     return () => {
       document.removeEventListener("keydown", close, true);
       document.removeEventListener("mousedown", close);
+      window.removeEventListener("blur", close);
     };
   }, []);
   return (
-    <div class="menu tab-menu" role="menu" style={{ left: `${props.x}px`, top: `${props.y}px` }}>
+    <div ref={box} class="menu tab-menu" role="menu" style={{ left: `${at.x}px`, top: `${at.y}px` }}>
       {props.items.map((item) => (
         <button
           key={item.label}
@@ -594,7 +627,7 @@ function TabMenu(props: { x: number; y: number; items: MenuItem[]; onClose(): vo
           // before the document's mousedown closes the menu
           onMouseDown={(e) => {
             e.stopPropagation();
-            if (item.enabled) props.onRun(item.run);
+            if (e.button === 0 && item.enabled) props.onRun(item.run);
           }}
         >
           {item.label}

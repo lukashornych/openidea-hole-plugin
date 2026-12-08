@@ -78,7 +78,10 @@ split is not kept after an IDE restart (sandboxes are not either).
 > dragged over a pane shows a bar at the edge it would split (the outer 30 % of the pane; dropping on a pane's outer
 > edge is dropping on the window's edge there), elsewhere in the pane or on its tab strip it joins that pane. The
 > dividers between panes can be dragged (no pane below 10 %); a new split or a closed pane shares the space equally
-> again. The tab of the tool window that is selected is shown in bold among the tabs the panes show.
+> again. The tab of the tool window that is selected is shown in bold among the tabs the panes show. A dropped tab is
+> selected. A sandbox that ends while its tab is dragged closes its tab at once (the drag then ends). A `+` decides
+> where only the next start opens; when that start is cancelled or refused, or a tab is selected first, it no longer
+> counts.
 
 **Where a new sandbox opens:** in the pane whose `+` was clicked (also when the start goes through the
 New Sandbox dialog, a favourite or the location popup opened from it); otherwise in the pane of the most recently

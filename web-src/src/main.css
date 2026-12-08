@@ -464,6 +464,8 @@ button.pill {
 .drop-zone {
   position: absolute;
   inset: 0;
+  /* above xterm.js's scrollbar and decorations */
+  z-index: 20;
 }
 
 .drop-zone.left {

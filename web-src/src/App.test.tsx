@@ -150,7 +150,8 @@ describe("App", () => {
     services.prepare = async (...args) => ({ ...(await prepare(...args))!, instanceId: `r8tq2${++n}` });
     await manager.start(defaultConfig(), "agent");
     await manager.start(defaultConfig(), "agent");
-    const view = { ...terminals, attach: (id: string) => void attached.push(id) };
+    const focused: string[] = [];
+    const view = { ...terminals, attach: (id: string) => void attached.push(id), focus: (id: string) => void focused.push(id) };
     act(() => {
       render(<App {...props} terminals={view} />, root);
     });
@@ -159,6 +160,8 @@ describe("App", () => {
     act(() => {
       second.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 }));
     });
+    attached.length = 0;
+    focused.length = 0;
     act(() => {
       button(root, "Split Right").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     });
@@ -167,7 +170,21 @@ describe("App", () => {
     expect(root.querySelector(".split.row")).not.toBeNull();
     expect([...panes].map((p) => p.querySelectorAll(".tab").length)).toEqual([1, 1]);
     expect(root.querySelectorAll(".tab-action")).toHaveLength(2);
+    // the new pane elements get their terminals back, and the selected one the focus
     expect(new Set(attached)).toEqual(new Set(manager.views().map((t) => t.id)));
+    expect(focused).toEqual([manager.selected()]);
+    // Escape closes the menu and goes no further
+    act(() => {
+      root.querySelectorAll<HTMLElement>(".tab")[0].dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    });
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    const reached = vi.fn();
+    root.addEventListener("keydown", reached);
+    act(() => {
+      root.querySelector(".tab")!.dispatchEvent(escape);
+    });
+    expect(root.querySelector(".tab-menu")).toBeNull();
+    expect(reached).not.toHaveBeenCalled();
     // closing the right one's tab drops its pane
     act(() => manager.close(manager.views()[1].id));
     expect(root.querySelectorAll(".pane")).toHaveLength(1);

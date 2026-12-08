@@ -27,6 +27,9 @@ export interface Split {
 
 export type Node = Pane | Split;
 
+/** How long a clicked `+` decides where the next new tab opens. */
+export const TARGET_LIFETIME_MS = 10 * 60_000;
+
 /** The smallest share a pane keeps when a divider is dragged. */
 export const MIN_SIZE = 0.1;
 
@@ -52,6 +55,9 @@ export class Panes {
   private nextId = 1;
   /** The pane whose `+` was clicked last: the next new tab opens there. */
   private target?: string;
+  /** When `target` was set; it is forgotten after `TARGET_LIFETIME_MS`, a start ending without a tab, or a select. */
+  private targetSince = 0;
+  private wasStarting = false;
   /** The pane of the most recently selected tab. */
   private lastSelected?: string;
 
@@ -64,8 +70,9 @@ export class Panes {
   }
 
   /** `+` of a pane was clicked: a start from it (also through a dialog) opens in that pane. */
-  startIn(paneId: string): void {
+  startIn(paneId: string, now = Date.now()): void {
     this.target = paneId;
+    this.targetSince = now;
   }
 
   /**
@@ -73,9 +80,13 @@ export class Panes {
    * selected tab, else the first pane), closed tabs leave (their pane shows a neighbour; an empty pane goes), and the
    * selected tab is shown in its pane.
    */
-  sync(tabs: string[], selected: string | undefined): void {
+  sync(tabs: string[], selected: string | undefined, starting = false, now = Date.now()): void {
     const known = new Set(panesOf(this.root).flatMap((pane) => pane.tabs));
     for (const tab of known) if (!tabs.includes(tab)) this.remove(tab);
+    const added = tabs.some((tab) => !known.has(tab));
+    // a `+` whose start was cancelled or refused does not decide where a later start opens
+    if ((this.wasStarting && !starting && !added) || now - this.targetSince > TARGET_LIFETIME_MS) this.target = undefined;
+    this.wasStarting = starting;
     for (const tab of tabs) {
       if (known.has(tab)) continue;
       const panes = panesOf(this.root);
@@ -86,6 +97,11 @@ export class Panes {
       pane.shown = tab;
     }
     if (selected) this.select(selected);
+  }
+
+  /** The user selected a tab: a `+` clicked before no longer decides where the next tab opens. */
+  userSelected(): void {
+    this.target = undefined;
   }
 
   /** A tab was selected: its pane shows it and becomes the pane new tabs open in. */
@@ -129,13 +145,16 @@ export class Panes {
     if (!pane || this.root.kind === "pane") return;
     const parent = this.parentOf(pane.id);
     if (!parent) return;
-    const sibling = parent.children.find((c) => c.id !== pane.id)!;
-    const into = panesOf(sibling)[0];
+    const index = parent.children.indexOf(pane);
+    // the neighbour before it, else after it, and of that the pane nearest to this one
+    const before = parent.children[index - 1];
+    const into = before ? panesOf(before).at(-1)! : panesOf(parent.children[index + 1])[0];
+    const wasLast = this.lastSelected === pane.id;
     into.tabs.push(...pane.tabs);
     into.shown = pane.shown ?? into.shown;
     pane.tabs = [];
     this.drop(pane);
-    if (this.lastSelected === pane.id) this.lastSelected = into.id;
+    if (wasLast) this.lastSelected = into.id;
   }
 
   /** Drag and drop between the tabs of a pane: the tab moves to `index` of `paneId`. */
@@ -145,8 +164,8 @@ export class Panes {
     if (!from || !to) return;
     const fromIndex = from.tabs.indexOf(tabId);
     from.tabs.splice(fromIndex, 1);
-    const at = from === to && fromIndex < index ? index - 1 : index;
-    to.tabs.splice(Math.max(0, Math.min(at, to.tabs.length)), 0, tabId);
+    // dropped on a tab, it takes that tab's place
+    to.tabs.splice(Math.max(0, Math.min(index, to.tabs.length)), 0, tabId);
     to.shown = tabId;
     if (from !== to) {
       if (from.shown === tabId) from.shown = from.tabs[Math.min(fromIndex, from.tabs.length - 1)];
