@@ -50,9 +50,9 @@ OpenIDEA's plugin API (1.21, OpenIDEA 0.1.58) differs from IntelliJ's in ways th
 | Network and Libraries are modal web dialogs with in-page Add inputs | Plugin dialogs are pages; a second native prompt would block the poll of every sandbox | `web-src/src/dialogs/` |
 | Cross-window: request ids carry a page token; dialogs carry the opener's `origin`; commands use the tool window used last | A view message reaches every window's page | `host/channel.ts`, `main.tsx` |
 | Files outside the project open in the system editor (`open -t` / `xdg-open`), else their path is copied (decision 9) | The IDE editor opens only project files for a plugin | `crates/hole-plugin/src/files.rs` |
-| Session tracking is split at its questions: `sessionOffer` → the page asks → `prepareStart` with `tracking` decides again from fresh facts | A call may not wait for the user (the IntelliJ start blocked a background thread on its popups) | `crates/hole-plugin/src/router.rs` `session_offer`, `track` |
+| Session tracking is split at its questions: `sessionOffer` → the page asks → `prepareStart` with `tracking` decides again from fresh facts | A call may not wait for the user (the IntelliJ start blocked a background thread on its popups) | `crates/hole-plugin/src/router/tracking.rs` `session_offer`, `router/start.rs` `track` |
 | The consent is a settings choice *Ask / Track / Don't track* plus the stored answer to the question | The plugin cannot write its settings, so a checkbox the question sets is impossible | `settings.schema.json`, `crates/hole-plugin/src/sessions.rs` |
-| Split panes are a tree of tab ids in the page, apart from the manager's tabs; a terminal is re-parented when its tab moves | The page owns the PTYs, so moving a tab must not touch its session; the IDE's split is not available to plugin views | `web-src/src/session/panes.ts`, `App.tsx` |
+| Split panes are a tree of tab ids in the page, apart from the manager's tabs; a terminal is re-parented when its tab moves | The page owns the PTYs, so moving a tab must not touch its session; the IDE's split is not available to plugin views | `web-src/src/session/panes.ts`, `App.tsx`, `ui/paneDrag.ts` |
 | Listing agent sessions stops 10 s before the call's budget | Transcripts are read whole through the host; a large project could outlive the budget | `sessions.rs` `HostFiles` |
 
 ## Rejected outright
@@ -75,7 +75,7 @@ OpenIDEA's plugin API (1.21, OpenIDEA 0.1.58) differs from IntelliJ's in ways th
 ## Key technical details
 
 - Entry points: `crates/hole-plugin/src/lib.rs` (view and command events, the `closed` event of a dialog),
-  `router.rs` (`handle_message` — generic over `CliRunner`, so its tests run against the fake `hole`),
+  `router/mod.rs` (`handle_message` — generic over `CliRunner`, so its tests run against the fake `hole`),
   `web-src/src/main.tsx` (tool window), `web-src/src/dialogs/page.tsx` (dialogs).
 - The page ↔ code protocol (`protocol.rs` / `protocol.ts`) is pinned by the fixtures in `tests/protocol/`, parsed by
   both test suites; a plugin message never has an `op` key (the host's PTY protocol shares the channel).

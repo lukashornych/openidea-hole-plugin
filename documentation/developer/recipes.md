@@ -46,7 +46,8 @@ and a case in the opt-in real-Hole test.
 1. Define the request, reply or event type in `crates/hole-plugin/src/protocol.rs` (serde) and mirror it in
    `web-src/src/protocol.ts`. Messages carry `"hole": 1` and a `kind`; never an `op` key (the host's protocols use it).
 2. Add a fixture under `tests/protocol/` that both test suites parse.
-3. Route it in `hole-plugin`; replies go back with `host::post_view_message` to the view that asked. A relay between
+3. Route it in `hole-plugin`: one arm in `router/mod.rs` that calls a handler in the `router/` module of its area;
+   replies go back with `host::post_view_message` to the view that asked. A relay between
    a dialog and the tool window is two calls with a correlation id — the code cannot wait for a page inside one call.
 4. Keep payloads well under a few MiB (images are fine; see [platform](platform.md#messages)).
 

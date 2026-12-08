@@ -35,7 +35,7 @@ the home directory and the environment as parameters, and runs programs through 
 | `hole::instance_id` | instance IDs (`[a-z0-9]{6}`) from a caller-supplied random source |
 | `paths` | Hole's path rules (`$VAR` expansion, `~`, relative paths) and lexical normalisation |
 | `git` | `git worktree list --porcelain` and the linked-worktree rule |
-| `agent` | agent sessions: `AgentKind` (hook and resume arguments, session ID shape), `AgentHome::find` (the host folder of the agent's sessions by Hole's mount rules), the Claude transcript and Codex rollout readers over the `AgentFiles` trait, `current_session` (the hook's last event), `args_conflict`, `tracked_home` (why a start is not tracked), `ResumePolicy` / `resume_id` |
+| `agent` | agent sessions: `AgentKind` (hook and resume arguments, session ID shape), `AgentHome::find` (the host folder of the agent's sessions by Hole's mount rules), the Claude transcript and Codex rollout readers over the `AgentFiles` trait, `current_session` (the hook's last event), `args_conflict`, `tracked_home` (why a start is not tracked), `ResumePolicy` / `resume_id`; files: `mod.rs` (kinds, hook, conflicts, resume), `home.rs` (`AgentHome`), `claude.rs`, `codex.rs`, `lines.rs` (bounded JSON-lines reads) |
 | `testing` | native only (`testing` feature): the std `CliRunner`, the fake `hole` harness, temporary directories, samples |
 
 `Hole<'_, R: CliRunner>` is the client: one method per Hole command, each with a time budget (`*_TIMEOUT`). The
@@ -65,7 +65,7 @@ SDK included, and `#[serde(flatten)]` in the protocol), so it is not enabled.
 |---|---|
 | `lib.rs` | the `Plugin` and `Views` exports: a page message is routed and the reply posted with `host::post_view_message` |
 | `protocol` | the message types (below) |
-| `router` | `handle_message(runner, text)`: parses a request, runs `hole-core`, builds the reply; generic over `CliRunner`, so its tests run against the fake `hole` |
+| `router` | `handle_message(runner, text)`: parses a request, runs `hole-core`, builds the reply; generic over `CliRunner`, so its tests run against the fake `hole`. `mod.rs` is the dispatch table (one arm per request, no logic: each handler makes its own runner, so it is made where the budget needs it); the handlers live by area in `start.rs` (probe, list, start, the form's facts, `notify`), `tracking.rs` (session offer, consent, per-instance folders), `settings.rs` (settings files, `modify`, the Network and Libraries edits), `dialogs.rs` (dialog state, posted starts, favourites, recent folders, page state) and `terminal.rs` (opening paths, path states, clipboard, pasted images) |
 | `host_runner` | `HostCliRunner`: `CliRunner` on the host's process API |
 | `files` | opening a file: the IDE editor, the system editor, or its path on the clipboard |
 | `hostfs` | files through the host: the project, else the `fs.read` grants; what may not be read is unknown |
@@ -162,7 +162,7 @@ window), so:
 - `favouritesChanged` is meant for every window; `offerRestart` names an instance only one window has.
 
 **Dialogs** (`[[contributes.dialogs]]`): `new-sandbox`, `edit-favourites`, `network`, `libraries` (modal),
-`favourites` and `locations` (popups, centred). Each is its own page (`web-src/<id>.html` → `src/dialogs/<Component>.tsx`) with its own channel;
+`favourites` and `locations` (popups, centred). Each is its own page (`web-src/<id>.html` → `src/dialogs/entries/<id>.tsx` → `src/dialogs/<Component>.tsx`) with its own channel;
 the code answers the view that asked (`lib.rs` passes the view to `post_view_message`). A dialog opens with the state
 the opener stored (`openDialog`), so the stateless code never has to remember it; the state is deleted when the dialog
 closes (the `closed` view event), because a config may hold agent arguments. `dialog/<id>` and `close-offer/<dialog>`
@@ -213,13 +213,13 @@ project with many large transcripts lists fewer sessions instead of crashing the
 | `session/poller.ts` | one `list` per round for all tabs, 1 s while an instance is unseen or starting, 10 s otherwise, never overlapping |
 | `session/manager.ts` | the tabs and their lifecycle (below), selection with `TabHistory` |
 | `session/presentation.ts` | tab title, tooltip, restart question |
-| `session/panes.ts` | the panes (dragged with pointer events, `App.tsx` `press` / `dropTargetAt`: an HTML drag can be picked up in the web view but is never dropped): a tree of splits (with their sizes) whose leaves hold tab ids; where a new tab opens, split, unsplit, moves by drag and drop, the neighbour shown after a close. `App.tsx` keeps one per tool window, syncs it with the manager's tabs on every render and draws it (called as a function, not as a component defined inside `App`, which would remount every render). A change of the tree's shape does create new pane elements: the terminals are attached again and the selected one gets the focus back; a `+` clicked decides only the next start (forgotten after a start without a tab, a tab selected by the user, or 10 minutes) |
+| `session/panes.ts` | the panes (dragged with pointer events, `App.tsx` `press`, `ui/paneDrag.ts` `dropTargetAt`: an HTML drag can be picked up in the web view but is never dropped): a tree of splits (with their sizes) whose leaves hold tab ids; where a new tab opens, split, unsplit, moves by drag and drop, the neighbour shown after a close. `App.tsx` keeps one per tool window, syncs it with the manager's tabs on every render and draws it (called as a function, not as a component defined inside `App`, which would remount every render). A change of the tree's shape does create new pane elements: the terminals are attached again and the selected one gets the focus back; a `+` clicked decides only the next start (forgotten after a start without a tab, a tab selected by the user, or 10 minutes) |
 | `session/tracking.ts`, `ui/SessionPrompts.tsx` | the questions of a tracked start (`SessionChooser`: consent, session popup, the older-Hole notice; the popup opens at once for an agent whose last offer listed sessions), the popup's rows and relative times; drawn over the tool window in a root of their own |
 | `session/staged.ts`, `session/header.ts` | the pill changes waiting for a restart; what the header shows (`headerModel`) |
-| `App.tsx`, `ui/` | the tab strip, the header, the empty state, the questions; DOM only, decisions come from the modules above |
+| `App.tsx`, `ui/` | the tab strip (`TabButton`, `TabMenu`), the header, the empty state (`EmptyState`), the questions (`QuestionBox`, `Information`), the drop target of a dragged tab (`paneDrag.ts`); DOM only, decisions come from the modules above. `App.tsx` holds the tool window's state and layout |
 | `favourites/` | favourites and their storage form, the empty-state lines, the location rows, the recent folders (`model.ts`); form validation (`form.ts`); starting a favourite (`start.ts`) |
 | `host/client.ts` | typed requests shared by the tool window and the dialogs |
-| `dialogs/` | the dialog pages: New Sandbox, Edit Favourites, the favourites popup, the location popup, Network, Libraries (component files must not differ from the entries only by case: the checkout may live on a case-insensitive disk) |
+| `dialogs/` | the dialog pages: New Sandbox, Edit Favourites, the favourites popup, the location popup, Network, Libraries; `entries/` holds the one-line page entries (`<id>.tsx`, mounted with `page.tsx`), apart from the components |
 | `network/`, `libraries/` | the rows and texts of the Network and Libraries dialogs |
 
 **A tab's lifecycle** (`SessionManager`):

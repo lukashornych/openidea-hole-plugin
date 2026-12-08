@@ -1,14 +1,19 @@
 /** The Hole tool window: the tab strip, the selected tab's header and terminal, or the empty state. */
-import { type ComponentChildren, Fragment, type JSX } from "preact";
-import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import { type EmptyStateLine, type Favourite, type Favourites, emptyState } from "./favourites/model";
+import { Fragment, type JSX } from "preact";
+import { useEffect, useMemo, useReducer, useState } from "preact/hooks";
+import type { Favourite, Favourites } from "./favourites/model";
 import type { HoleCapability, Scope, SettingsFile, StartMode } from "./protocol";
 import { type SessionManager, type TabView, SessionManager as Manager } from "./session/manager";
-import { type Edge, type Node, Panes, paneOf } from "./session/panes";
-import { restartQuestion, tabTitle, tooltip } from "./session/presentation";
+import { type Node, Panes, paneOf } from "./session/panes";
+import { restartQuestion } from "./session/presentation";
 import { changes } from "./session/staged";
+import { EmptyState } from "./ui/EmptyState";
 import { Header } from "./ui/Header";
-import { BugIcon, StatusDot } from "./ui/icons";
+import { Information } from "./ui/Information";
+import { DRAG_THRESHOLD, type DropTarget, dropTargetAt } from "./ui/paneDrag";
+import { QuestionBox } from "./ui/QuestionBox";
+import { TabButton } from "./ui/TabButton";
+import { TabMenu } from "./ui/TabMenu";
 
 /** What the page shows a terminal with (`XtermTerminals`). */
 export interface TerminalView {
@@ -354,7 +359,7 @@ export function App(props: AppProps) {
     <div class="window">
       {paneTree(panes.root, true)}
       {shownQuestion && (
-        <Dialog>
+        <QuestionBox>
           <p>{shownQuestion.text}</p>
           <div class="buttons">
             <button type="button" onClick={() => setQuestion(undefined)}>
@@ -372,7 +377,7 @@ export function App(props: AppProps) {
               {shownQuestion.confirm}
             </button>
           </div>
-        </Dialog>
+        </QuestionBox>
       )}
       {menu && menuTab && (
         <TabMenu
@@ -407,277 +412,6 @@ export function App(props: AppProps) {
           onClose={() => setInformation(undefined)}
         />
       )}
-    </div>
-  );
-}
-
-/** How far a pressed tab moves before it is dragged. */
-const DRAG_THRESHOLD = 5;
-
-/** Where a dragged tab would land: at `index` of a pane's strip, at an edge of a pane, or into a pane. */
-interface DropTarget {
-  pane: string;
-  index?: number;
-  edge?: Edge;
-}
-
-/** The drop target under the pointer: a tab or the strip of a pane, else the edge (outer 30 %) or the middle of a pane. */
-export function dropTargetAt(x: number, y: number): DropTarget | undefined {
-  const element = document.elementFromPoint(x, y);
-  const paneElement = element?.closest<HTMLElement>("[data-pane]");
-  if (!element || !paneElement) return undefined;
-  const pane = paneElement.dataset.pane!;
-  const tab = element.closest<HTMLElement>("[data-tab-index]");
-  if (tab) return { pane, index: Number(tab.dataset.tabIndex) };
-  if (element.closest(".tabs")) return { pane, index: Number.MAX_SAFE_INTEGER };
-  const body = paneElement.querySelector(".pane-body")?.getBoundingClientRect();
-  return { pane, edge: body ? edgeAt(x, y, body) : undefined };
-}
-
-export function edgeAt(clientX: number, clientY: number, box: { left: number; top: number; width: number; height: number }): Edge | undefined {
-  const x = (clientX - box.left) / box.width;
-  const y = (clientY - box.top) / box.height;
-  const near = Math.min(x, 1 - x, y, 1 - y);
-  if (!(near <= 0.3)) return undefined;
-  if (near === x) return "left";
-  if (near === 1 - x) return "right";
-  return near === y ? "top" : "bottom";
-}
-
-interface TabButtonProps {
-  tab: TabView;
-  /** The tab its pane shows. */
-  selected: boolean;
-  /** The selected tab of the tool window. */
-  focused?: boolean;
-  onSelect(): void;
-  onClose(): void;
-  onMenu?(x: number, y: number): void;
-  /** Its place in its pane's strip, for the drop target under the pointer. */
-  index?: number;
-  dragged?: boolean;
-  /** A dragged tab would take its place. */
-  dropTarget?: boolean;
-  /** Pressed with the main button: it may become a drag. */
-  onPress?(x: number, y: number): void;
-}
-
-function TabButton(props: TabButtonProps) {
-  const { tab } = props;
-  return (
-    <div
-      class={`tab${props.selected ? " selected" : ""}${props.focused ? " focused" : ""}${props.dragged ? " dragged" : ""}${props.dropTarget ? " drop-target" : ""}`}
-      role="tab"
-      aria-selected={props.selected}
-      data-tab-index={props.index}
-      onPointerDown={(e) => {
-        if (e.button === 0 && !(e.target as Element).closest(".tab-close")) props.onPress?.(e.clientX, e.clientY);
-      }}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        props.onMenu?.(e.clientX, e.clientY);
-      }}
-      title={tooltip(tab.instanceId, tab.projectDirectory ?? tab.info?.projectPath ?? tab.config.projectPath)}
-      onMouseDown={(e) => {
-        if (e.button === 1) {
-          e.preventDefault();
-          props.onClose();
-        }
-      }}
-      onClick={props.onSelect}
-    >
-      <StatusDot state={tab.state} />
-      {tab.mode === "debug" && <BugIcon />}
-      <span class="tab-title">{tabTitle(tab.config, tab.agentTitle, Manager.folderOf(tab))}</span>
-      <button
-        type="button"
-        class="tab-close"
-        title="Close"
-        aria-label="Close"
-        onClick={(e) => {
-          e.stopPropagation();
-          props.onClose();
-        }}
-      >
-        ×
-      </button>
-    </div>
-  );
-}
-
-function Information(props: { instanceId: string; copy(text: string): Promise<boolean>; onClose(): void }) {
-  const [status, setStatus] = useState("");
-  return (
-    <Dialog>
-      <p class="dialog-title">Sandbox Information</p>
-      <p>
-        Instance ID:{" "}
-        <input class="instance-id" readOnly value={props.instanceId} onFocus={(e) => e.currentTarget.select()} />
-      </p>
-      {status && <p class="hint">{status}</p>}
-      <div class="buttons">
-        <button
-          type="button"
-          onClick={async () => setStatus((await props.copy(props.instanceId)) ? "Copied." : "Copying is not permitted.")}
-        >
-          Copy
-        </button>
-        <button type="button" class="primary" autoFocus onClick={props.onClose}>
-          Close
-        </button>
-      </div>
-    </Dialog>
-  );
-}
-
-/** Why Hole cannot start, undefined when it can or was not probed yet. */
-function cannotStart(capability?: HoleCapability): string | undefined {
-  return capability && (capability.status === "unsupported" || capability.status === "notFound")
-    ? capability.message
-    : undefined;
-}
-
-function EmptyState(props: AppProps & { starting: boolean }) {
-  const reason = cannotStart(props.capability);
-  const line = (l: EmptyStateLine, index: number) => {
-    switch (l.kind) {
-      case "title":
-        return <p key={index}>{l.text}</p>;
-      case "newSandbox":
-        return (
-          <p key={index}>
-            <button type="button" class="link" disabled={props.starting} onClick={props.onNewSandbox}>
-              {l.text}
-            </button>
-          </p>
-        );
-      case "hint":
-        return (
-          <p key={index} class="hint">
-            {l.text}
-          </p>
-        );
-      case "gap":
-        return <p key={index}>&nbsp;</p>;
-      case "header":
-        return (
-          <p key={index} class="hint">
-            {l.text}
-          </p>
-        );
-      case "favourite":
-        return (
-          <p key={index} class="favourite">
-            <button
-              type="button"
-              class="link"
-              disabled={props.starting}
-              // Shift must still be held when the button is released
-              onClick={(e) => props.onFavourite(l.favourite, e.shiftKey ? "debug" : "agent")}
-            >
-              {l.text}
-            </button>{" "}
-            <span class="hint">{l.secondary}</span>
-          </p>
-        );
-      case "disabledFavourite":
-        return (
-          <p key={index} class="hint">
-            {l.text} {l.secondary}
-          </p>
-        );
-      case "capability":
-        return (
-          <p key={index} class="notice">
-            {l.text}
-          </p>
-        );
-      case "moreAndEdit":
-        return (
-          <p key={index}>
-            <button type="button" class="link" onClick={props.onFavourites}>
-              More…
-            </button>{" "}
-            <button type="button" class="link" onClick={props.onEditFavourites}>
-              {l.text}
-            </button>
-          </p>
-        );
-      case "editFavourites":
-        return (
-          <p key={index}>
-            <button type="button" class="link" onClick={props.onEditFavourites}>
-              {l.text}
-            </button>
-          </p>
-        );
-    }
-  };
-  return <div class="empty">{emptyState(props.favourites, reason).map(line)}</div>;
-}
-
-interface MenuItem {
-  label: string;
-  enabled: boolean;
-  run(): void;
-}
-
-/** The context menu of a tab, at the mouse pointer; Escape or a click elsewhere closes it. */
-function TabMenu(props: { x: number; y: number; items: MenuItem[]; onClose(): void; onRun(run: () => void): void }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [at, setAt] = useState({ x: props.x, y: props.y });
-  useEffect(() => {
-    // kept inside the tool window, which may be short
-    const element = box.current;
-    if (element) {
-      setAt({
-        x: Math.max(0, Math.min(props.x, window.innerWidth - element.offsetWidth)),
-        y: Math.max(0, Math.min(props.y, window.innerHeight - element.offsetHeight)),
-      });
-    }
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent) {
-        if (e.key !== "Escape") return;
-        // the terminal would send the Escape to the agent
-        e.preventDefault();
-        e.stopPropagation();
-      }
-      props.onClose();
-    };
-    document.addEventListener("keydown", close, true);
-    document.addEventListener("mousedown", close);
-    window.addEventListener("blur", close);
-    return () => {
-      document.removeEventListener("keydown", close, true);
-      document.removeEventListener("mousedown", close);
-      window.removeEventListener("blur", close);
-    };
-  }, []);
-  return (
-    <div ref={box} class="menu tab-menu" role="menu" style={{ left: `${at.x}px`, top: `${at.y}px` }}>
-      {props.items.map((item) => (
-        <button
-          key={item.label}
-          type="button"
-          role="menuitem"
-          disabled={!item.enabled}
-          // before the document's mousedown closes the menu
-          onMouseDown={(e) => {
-            e.stopPropagation();
-            if (e.button === 0 && item.enabled) props.onRun(item.run);
-          }}
-        >
-          {item.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function Dialog({ children }: { children: ComponentChildren }) {
-  return (
-    <div class="overlay" role="dialog" aria-modal="true">
-      <div class="dialog">{children}</div>
     </div>
   );
 }
