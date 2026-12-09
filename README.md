@@ -16,6 +16,9 @@
 Start, manage and switch between [Hole](https://github.com/lukashornych/hole) sandboxes directly from
 [OpenIDEA](https://github.com/l0ng-ai/openidea).
 
+> Using IntelliJ IDEA or another JetBrains IDE? See the
+> [Hole plugin for JetBrains IDEs](https://github.com/lukashornych/jetbrains-ide-hole-plugin).
+
 ## What is it and why?
 
 [Hole](https://github.com/lukashornych/hole) runs AI agents — Claude Code, Gemini CLI, Codex CLI or your own — in
