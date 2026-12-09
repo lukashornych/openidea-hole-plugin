@@ -4,7 +4,7 @@ import { SessionManager, type StartServices, type Terminals } from "../session/m
 import { projectFolder } from "../session/presentation";
 import { SessionChooser, type TrackingUi } from "../session/tracking";
 import { MetadataPoller } from "../session/poller";
-import { listPtyEnvironment } from "../terminal/ptyEnvironment";
+import { acceptedEnvironment, listPtyEnvironment } from "../terminal/ptyEnvironment";
 import { PtyClient } from "../terminal/ptyClient";
 import { Channel, type IdeBridge } from "./channel";
 import { PluginClient } from "./client";
@@ -51,6 +51,9 @@ export function createRuntime(bridge: IdeBridge, terminals: Terminals, trackingU
   let inheritedEnv: Promise<string[] | null> | undefined;
   // after the IDE refused them once (e.g. a project environment that removes an IDE variable), never again
   let shellEnvOff = false;
+  // names the IDE refused although the listing lacked them, told to the code as present; names it accepted
+  const refusedNames = new Set<string>();
+  const acceptedNames = new Set<string>();
   let printenvRefusalTold = false;
   const printenvRefused = (message: string) => {
     if (printenvRefusalTold) return;
@@ -70,6 +73,7 @@ export function createRuntime(bridge: IdeBridge, terminals: Terminals, trackingU
           const listing = inheritedEnv;
           names = (await listing) ?? undefined;
           if (!names && inheritedEnv === listing) inheritedEnv = undefined;
+          if (names && refusedNames.size) names = [...new Set([...names, ...refusedNames])];
         }
         const reply = await channel.request<PrepareStartReply>({
           type: "prepareStart",
@@ -80,7 +84,15 @@ export function createRuntime(bridge: IdeBridge, terminals: Terminals, trackingU
           inheritedEnv: names,
         });
         // a refusal has been shown to the user by the code
-        return reply.ok ? reply : null;
+        if (!reply.ok) return null;
+        const shellEnv = reply.shellEnv ?? {};
+        if (Object.keys(shellEnv).some((name) => !acceptedNames.has(name))) {
+          const checked = await acceptedEnvironment(pty, shellEnv);
+          checked.refused.forEach((name) => refusedNames.add(name));
+          Object.keys(checked.env).forEach((name) => acceptedNames.add(name));
+          return { ...reply, shellEnv: checked.env };
+        }
+        return reply;
       } catch (e) {
         console.error(e);
         return null;

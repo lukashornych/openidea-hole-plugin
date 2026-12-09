@@ -1,7 +1,7 @@
 ---
 title: The plugin adds the login-shell variables a PTY lacks, found by printenv in a PTY and as a process
 date: 2026-12-09
-updated: 2026-12-09 09:00
+updated: 2026-12-09 23:03
 status: proposed
 kind: fix
 issues: []
@@ -61,7 +61,7 @@ variables; the spike never measured it.
     variables. It was made required for a while and turned back: the install page already asks for each optional
     capability, and a declined one is told about, so forcing it on every user bought nothing.
   - One PTY slot is used briefly per page.
-  - At most 63 variables of at most 4 KiB each.
+  - At most 64 variables of at most 4 KiB each.
   - The values are those of the IDE's last shell read (IDE start or Reload Environment), not fresh per start.
 
 ### Option B — the IntelliJ plugin's approach: run `$SHELL -l -i -c 'env -0'` before every start (declined)
@@ -85,7 +85,7 @@ variables; the spike never measured it.
 
 - **Pros:**
   - No PTY name list is needed: `env` arguments may repeat inherited names.
-  - About 230 variables fit instead of 63.
+  - About 230 variables fit instead of 64.
 - **Rejected because:**
   - `hole` would no longer be the pinned program: `env` resolves it on `PATH`, which defeats the IDE's
     re-approval after `hole update`.
@@ -111,7 +111,7 @@ Hole reads.
   - so are the loader names OpenIDEA refuses after `v0.1.58` (`is_loader_env` on `main`, copied whole: `LD_*`,
     `DYLD_*`, `NODE_OPTIONS`, `JAVA_TOOL_OPTIONS`, `BASH_ENV`, `ENV`, …);
   - values over 4 KiB are skipped;
-  - at most 63 are kept, `HOLE_*` first, then by name.
+  - at most 64 are kept, `HOLE_*` first, then by name.
 - **Multi-line values.** macOS' `printenv` has no `-0` and takes a single name. A listing with any line that is not
   `NAME=…`, or with a name twice, is therefore read again name by name (one process per candidate; an exported bash
   function is enough to trigger it). A name that cannot be read is left out. A listing whose every line looks like an
@@ -161,8 +161,20 @@ Hole reads.
 - Any `pty-error` before the first output counts as a refusal (the text is localised, never branched on): a transient
   one (e.g. a PTY write failing before the program printed) respawns the start without the variables, at once and
   with the same instance ID, and turns them off for the page. A lasting one fails the respawn too and shows as itself.
-- If more than 63 variables are missing, the cut is alphabetical after `HOLE_*` and only logged as a count, so a
+- If more than 64 variables are missing, the cut is alphabetical after `HOLE_*` and only logged as a count, so a
   variable the settings reference may be dropped. Prioritising the names the settings reference was deferred.
+- The plugin adds no `TERM` of its own: the host sets it in every PTY, and an IDE launched from a shell (e.g. a
+  development build) has `TERM` in its environment, so the plugin's `TERM` was refused on every start, including
+  the respawn without the shell variables. Every name sent must be absent from the IDE's own environment, not
+  merely from the PTY listing.
+- The PTY listing is not trustworthy as the IDE's names. The exit of the page's `printenv` can overtake its last
+  output (two IPC paths, see platform), and the sorted environment then loses its tail — in a mise shell the
+  `__MISE*` names, which the code added and the IDE refused, so the start went without any variable. A project
+  environment that removes an IDE variable has the same effect (the code's `printenv` runs without it). The page
+  therefore probes `shellEnv` with `printenv` before the start and bisects on a refusal, rather than trusting the
+  listing; retrying the listing or a sentinel variable sorted last were set aside because neither covers the
+  project-environment case. Names learned as refused go to `inheritedEnv`; the first start may still lose real
+  variables to the 64 cut when the listing missed many names.
 - `LANG`: when the IDE lacks it, its terminal sets `en_US.UTF-8`, the PTY listing has it, and the login shell's
   `LANG` is not added.
 - OpenIDEA resets a page's PTYs when the plugin's status changes. If that reset after an activating call (the first

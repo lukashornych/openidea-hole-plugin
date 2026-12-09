@@ -77,7 +77,7 @@ function prepared(instanceId = `id${String(++ids).padStart(4, "0")}`): PrepareSt
   return {
     program: "hole",
     args: ["start", "claude", ".", "--instance-id", instanceId],
-    env: { TERM: "xterm-256color" },
+    env: {},
     shellEnv: {},
     instanceId,
     projectDirectory: "/home/user/demo",
@@ -143,7 +143,7 @@ describe("SessionManager", () => {
     expect(session.request).toEqual({
       program: "hole",
       args: ["start", "claude", ".", "--instance-id", view.instanceId],
-      env: { TERM: "xterm-256color" },
+      env: {},
       cols: 120,
       rows: 30,
     });
@@ -165,12 +165,12 @@ describe("SessionManager", () => {
   it("adds the login-shell variables, and starts without them once when the IDE refuses them", async () => {
     answer = () => Promise.resolve({ ...prepared(), shellEnv: { PROJECT_PATH: "/home/user/project" } });
     const { view, session } = await started();
-    expect(session.request.env).toEqual({ PROJECT_PATH: "/home/user/project", TERM: "xterm-256color" });
+    expect(session.request.env).toEqual({ PROJECT_PATH: "/home/user/project" });
 
     session.handlers.error("PTY environment may only add variables");
     const retry = pty.last();
     expect(retry.id).not.toBe(session.id);
-    expect(retry.request.env).toEqual({ TERM: "xterm-256color" });
+    expect(retry.request.env).toEqual({});
     expect(retry.request.args).toEqual(session.request.args);
     expect(refusals).toBe(1);
     expect(manager.views()[0]).toMatchObject({ id: view.id, state: "starting", instanceId: view.instanceId });

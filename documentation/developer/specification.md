@@ -790,11 +790,12 @@ terminal is [xterm.js](https://xtermjs.org/), bundled with the plugin and built 
 ### Hole communication
 
 Based on the dialog, the plugin builds a `hole start` command line and runs `hole` **directly as the process** of the
-tab's terminal (no intermediate shell), with the IDE project root as the working directory and `TERM=xterm-256color`
-added to its environment. The process ending is therefore the signal that the sandbox is gone.
+tab's terminal (no intermediate shell), with the IDE project root as the working directory and the terminal's
+`TERM=xterm-256color`. The process ending is therefore the signal that the sandbox is gone.
 
-> **OpenIDEA:** the terminal is a PTY of the plugin's page (the IDE's web-frame PTY bridge); its environment has no
-> `TERM`, so the plugin adds it. The IDE reports a process that ends by itself, but not one it ends itself (a stop,
+> **OpenIDEA:** the terminal is a PTY of the plugin's page (the IDE's web-frame PTY bridge); the IDE sets
+> `TERM=xterm-256color` itself, and the plugin must not add it: the IDE refuses a variable its own environment has,
+> which `TERM` is when the IDE was launched from a shell. The IDE reports a process that ends by itself, but not one it ends itself (a stop,
 > see below, or an idle reclaim of the plugin, see [Known limitations](#known-limitations)); for those the plugin
 > relies on `hole list`: an instance that disappears from it while its tab still runs ends the tab as *Exited*.
 
@@ -815,9 +816,10 @@ before starting a sandbox. A running sandbox keeps the environment it was starte
 > This needs the optional `process:printenv` permission. Without it the first start of the tool window notifies
 > *Hole sandboxes start without your shell variables* (once per tool window) and points to the permission and to
 > *File › Reload Environment*. When a listing fails otherwise (the page's is tried again at the next
-> start), the sandbox starts without them, as before. When the IDE refuses the added variables, the start is
-> repeated once without them; once that start prints something, a notification says *Hole sandbox started without
-> your shell variables* (once per tool window; when it fails too, only its own error is shown), and later starts of
+> start), the sandbox starts without them, as before. Before a start, the tool window checks the variables with the
+> IDE (by starting `printenv` with them) and leaves out each one the IDE refuses, so the others still reach the
+> sandbox. When the IDE still refuses the added variables, the start is repeated once without them; once that start
+> prints something, a notification says *Hole sandbox started without your shell variables* (once per tool window; when it fails too, only its own error is shown), and later starts of
 > the tool window go without them; *File › Reload Environment* also adds
 > them, until the IDE restarts. The plugin does not read the shell environment before every start (no
 > `$SHELL -l -i -c`, no *Reading shell environment* progress, no *Could not read the environment* dialog): it cannot

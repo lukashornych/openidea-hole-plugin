@@ -133,7 +133,7 @@ pub(super) fn prepare_start<R: CliRunner>(
             id,
             &PrepareStartReply {
                 program: HOLE_PROGRAM.to_owned(),
-                env: BTreeMap::from([("TERM".to_owned(), "xterm-256color".to_owned())]),
+                env: BTreeMap::new(),
                 shell_env: match inherited_env {
                     Some(names) => shell_env(&runner, &names.into_iter().collect()),
                     None => {

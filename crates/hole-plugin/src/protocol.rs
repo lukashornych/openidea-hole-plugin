@@ -306,7 +306,8 @@ pub struct ListReply {
 #[serde(rename_all = "camelCase")]
 pub struct PrepareStartReply {
     pub program: String,
-    /// Variables added to the terminal's environment (the PTY environment has no `TERM`).
+    /// Variables added to the terminal's environment; none, as the IDE sets `TERM` itself and refuses a
+    /// name its own environment has (an IDE launched from a shell has `TERM`).
     pub env: BTreeMap<String, String>,
     /// The login-shell variables the PTY lacks, added to `env`. They may hold secrets: never logged or kept.
     pub shell_env: BTreeMap<String, String>,
@@ -702,7 +703,7 @@ mod tests {
                 "3",
                 &PrepareStartReply {
                     program: "hole".into(),
-                    env: BTreeMap::from([("TERM".to_owned(), "xterm-256color".to_owned())]),
+                    env: BTreeMap::new(),
                     shell_env: BTreeMap::from([(
                         "PROJECT_PATH".to_owned(),
                         "/home/user/demo".to_owned()

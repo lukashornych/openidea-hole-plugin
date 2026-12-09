@@ -86,7 +86,7 @@ These come from OpenIDEA's plugin platform; the plugin cannot work around them.
 - **At most 8 sandboxes** run per IDE window.
 - **The shell environment is read when OpenIDEA starts.** After changing your shell profile (for example a new API
   key), run *File › Reload Environment* before starting a sandbox.
-- **At most 63 variables of your login shell** reach a sandbox (OpenIDEA does not pass them to the tool window's
+- **At most 64 variables of your login shell** reach a sandbox (OpenIDEA does not pass them to the tool window's
   terminals, so the plugin adds them, within the IDE's limit of 64 added variables of 4 KiB each). `HOLE_*` variables
   come first, then by name. *File › Reload Environment* passes all of them until OpenIDEA restarts.
 - **A very fast burst of output** (more than 256 Ki characters faster than the tool window can take them, such as

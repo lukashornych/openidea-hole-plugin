@@ -193,14 +193,20 @@ cannot see. So the page lists its PTY's names once (`terminal/ptyEnvironment.ts`
 session `env-<n>`, before the first `prepareStart`; a successful listing is cached for the page's life since the
 IDE's process environment does not change, a failed one is tried again at the next start; only the names are kept) and sends them as `inheritedEnv`. `prepareStart` runs `printenv` as a
 process and answers the rest in `shellEnv` (`hole_core::environment`): without the terminal's own names and those the
-IDE refuses as loader variables, values over 4 KiB skipped, at most 63 (`HOLE_*` first, then by name). A listing with
+IDE refuses as loader variables, values over 4 KiB skipped, at most 64 (`HOLE_*` first, then by name). A listing with
 a multi-line value is read again name by name (`printenv NAME`), because macOS' `printenv` has no NUL-separated
 output. Anything that fails (no grant, a listing that fails) gives an empty `shellEnv`: the start goes on as without
 it; when the page's `printenv` gets a host error (its optional permission is off) the page notifies once. The page spawns `env` merged over `shellEnv`; a `pty-error` before any output of a start that carried `shellEnv`
 spawns it once more without (`withoutShellEnv`, the same instance and folders), and the page sends no
 `inheritedEnv` any more (`shellEnvRefused`; e.g. a project environment that removes an IDE variable would otherwise
 double every spawn); only when that start prints something is the refusal notified (once per page), so a lasting
-unrelated failure is reported as itself. Values are
+unrelated failure is reported as itself. A listing can miss names the PTY has (its tail lost, see
+[platform](platform.md#pty-bridge); or a project environment removing an IDE variable, which the code's `printenv`
+does not get), so before handing a non-empty `shellEnv` to the manager the page checks it against the IDE
+(`acceptedEnvironment`): `printenv` spawned with those variables in a session `env-probe-<n>` — the IDE validates
+them before anything runs, so one probe when all are accepted, else halves until each refused name is found. Refused
+names are left out and sent as part of `inheritedEnv` from then on (the code fills their slots with others); names
+once accepted are not probed again; an unanswered probe leaves the variables unchecked. Values are
 never logged and live only in the reply and the spawn request. A listing that is ambiguous (a line that is no
 assignment, or a name twice) is read name by name; a name that cannot be read is left out.
 `printenv`, not `env -0`: a `process:env` grant would let the plugin run any program unpinned. Why not the IntelliJ

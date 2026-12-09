@@ -4,9 +4,7 @@
   "id": "3",
   "ok": true,
   "program": "hole",
-  "env": {
-    "TERM": "xterm-256color"
-  },
+  "env": {},
   "shellEnv": {
     "PROJECT_PATH": "/home/user/demo"
   },

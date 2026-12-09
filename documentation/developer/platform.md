@@ -55,8 +55,11 @@ and `pty-error {error}` (`src/features/plugins/views/ptyBridge.ts`).
   working directory is always the window's trusted project root; the project path stays an argument.
 - **Environment:** `env` only adds variables; a name the IDE's own process environment has is refused, and so is
   one that changes what a program loads (`LD_*`, `DYLD_*`, `NODE_OPTIONS`, …, since after `v0.1.58`; `is_loader_env`
-  in `crates/ide-host/src/plugins/execution.rs`); one refused name refuses the whole spawn. `TERM` is **not** in the
-  environment, so the plugin adds `TERM=xterm-256color` (item 7).
+  in `crates/ide-host/src/plugins/execution.rs`); one refused name refuses the whole spawn. The limits (`pty_options` in
+  `crates/ide-host/src/plugins/web.rs`): at most 64 variables, a name of 1–256 bytes without `=` or NUL, a value of at
+  most 4 096 bytes without NUL. The host sets `TERM=xterm-256color`, `COLORTERM`, `TERM_PROGRAM`,
+  `TERM_PROGRAM_VERSION` (and `LANG` when missing) itself (`terminal_env` in `crates/ide-terminal`), so the plugin
+  adds no `TERM`: an IDE launched from a shell has `TERM`, and adding it refused every start (item 7).
 - **A PTY program does not get the login shell's variables.** A process started through the process API does
   (`ide_core::process::prepare` → `host_env` adds the variables of `$SHELL -ilc` the IDE process lacks), but a PTY
   program gets only the IDE's own environment (`ide-terminal`, `spawn_impl` → `spawnable_host_vars_in`). On macOS an
@@ -76,7 +79,12 @@ and `pty-error {error}` (`src/features/plugins/views/ptyBridge.ts`).
 - **`pty-kill`** sends a hangup to the process group and a kill 1.5 s later. **The page gets no `pty-exit` for a
   killed session**: the bridge drops the session at once (`stop`). A `hole start` killed this way is torn down by
   Hole in about 2 s (`stopping`, then gone from `hole list`, item 1).
-- **A normal exit is reported** with `pty-exit {exitCode}` after the remaining output (item 9: `exit` → `0`).
+- **A normal exit is reported** with `pty-exit {exitCode}` after the remaining output (item 9: `exit` → `0`) — the
+  output the bridge has by then. The output reaches the bridge through the spawn's Tauri `Channel`, the exit as a
+  separate `terminalExited` event (`src/features/plugins/views/ptyBackend.ts`), so an exit can overtake the last
+  output chunk, which the bridge then drops (read from source, not measured). A PTY's environment is sorted by name
+  (portable-pty's `CommandBuilder` keeps it in a `BTreeMap`), so a `printenv` listing cut this way loses its
+  alphabetical tail: `_`-prefixed names such as `__MISE*`, then lower-case ones.
 - **Output flow:** the bridge queues everything the program writes and hands the page one chunk at a time, the next
   after the page's `pty-ack`. It never slows the program down: when more than **256 Ki UTF-16 units** are queued it
   ends the session with `pty-error: PTY output limit exceeded`. The drain rate is one chunk per page round trip, so
@@ -164,7 +172,7 @@ Hole 2.8.0; the decision was *go*.
 | 4 | Does Escape in the focused terminal stay with the page? | **go.** 3 × 3 presses reached xterm.js (9 of 9); no blur, the tool window stayed open. |
 | 5 | Can a web-view message call `reveal`, `pick`, `confirm`, `notify`, `pick_directory`? | **go.** All worked; `confirm` answered after 9 147 ms, `pick` after 10 219 ms (label and grey description), `pick_directory` after 22 717 ms (native dialog), no crash. A declared command gave the same (`confirm` after 9 269 ms). |
 | 6 | Do PTYs survive hiding / moving the tool window? | **Hide: yes** (same page, the shell answered). **Move: no** — the page reloaded and its PTYs ended. |
-| 7 | Is `TERM` already in the PTY environment? | **No.** `env {TERM: "xterm-256color"}` was accepted (an inherited name would be refused); `hole version` exited 0, as did the control variable. |
+| 7 | Is `TERM` already in the PTY environment? | **Yes**, the host sets it (read from source, `terminal_env`). The spike's `env {TERM: "xterm-256color"}` was accepted only because the IDE's own environment had no `TERM` then; an IDE launched from a shell has it and refuses the spawn. |
 | 8 | Does `openidea-plugin check` accept the planned capabilities? | **go.** All 16 accepted; reasons shown under *The plugin says:*; `process:xdg-open` on macOS granted with no resolved path. |
 | 9 | Does a `plugin_dir()` folder made with `process:mkdir` work as `--library <dir>:/tmp/hole-idea-paste`? | **go.** Created in 37 ms (path with a space), mounted, marker file read in the sandbox; `exit` → `pty-exit 0`; `rm -rf` → status 0. |
 | 10 | How large can a plugin message be? | **go.** 256 Ki to 4 Mi arrived whole both ways in 0–16 ms of code time. |

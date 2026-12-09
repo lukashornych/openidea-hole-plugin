@@ -75,3 +75,65 @@ export function listPtyEnvironment(
     if (!spawned) finish(null);
   });
 }
+
+/** How long a probe may take before the variables go unchecked (the manager's fallback still applies). */
+export const PROBE_TIMEOUT_MS = 2_000;
+
+let probes = 0;
+
+/** Whether the IDE accepts `env` for a PTY of this page: `printenv` spawned with it; null when it did not answer. */
+function probe(pty: Pty, env: Record<string, string>, timeoutMs: number): Promise<boolean | null> {
+  return new Promise((resolve) => {
+    const sessionId = `env-probe-${++probes}`;
+    let done = false;
+    const finish = (accepted: boolean | null) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(accepted);
+    };
+    const timer = setTimeout(() => {
+      pty.kill(sessionId);
+      finish(null);
+    }, timeoutMs);
+    const spawned = pty.spawn(
+      sessionId,
+      { program: PRINTENV_PROGRAM, args: [], env, cols: 200, rows: 24 },
+      { data() {}, exit: () => finish(true), error: () => finish(false) },
+    );
+    if (!spawned) finish(null);
+  });
+}
+
+/**
+ * The part of `env` the IDE accepts in a PTY of this page, and the names it refused. The IDE refuses a name its
+ * own environment has, which a `printenv` listing can miss (the IDE may deliver its exit before its last
+ * output, and the listing loses its alphabetical tail). The IDE checks the variables before anything runs, so
+ * the probes are cheap: one when all are accepted, else halves until each refused name is found. Unanswered
+ * probes leave the variables as they are.
+ */
+export async function acceptedEnvironment(
+  pty: Pty,
+  env: Record<string, string>,
+  timeoutMs = PROBE_TIMEOUT_MS,
+): Promise<{ env: Record<string, string>; refused: string[] }> {
+  const refused: string[] = [];
+  let unanswered = false;
+  const keep = async (names: string[]): Promise<string[]> => {
+    if (unanswered) return names;
+    const accepted = await probe(pty, Object.fromEntries(names.map((name) => [name, env[name]])), timeoutMs);
+    if (accepted === null) unanswered = true;
+    if (accepted !== false) return names;
+    if (names.length === 1) {
+      refused.push(names[0]);
+      return [];
+    }
+    const half = Math.ceil(names.length / 2);
+    return [...(await keep(names.slice(0, half))), ...(await keep(names.slice(half)))];
+  };
+  const names = Object.keys(env);
+  if (!names.length) return { env, refused };
+  const kept = await keep(names);
+  if (refused.length) console.warn(`The IDE refused ${refused.length} login-shell variables; they are left out`);
+  return { env: Object.fromEntries(kept.map((name) => [name, env[name]])), refused };
+}

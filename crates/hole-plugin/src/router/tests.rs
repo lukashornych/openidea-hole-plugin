@@ -106,7 +106,7 @@ fn prepare_start_gives_the_terminal_program_in_a_task() {
     );
     assert_eq!(reply["ok"], true, "{reply}");
     assert_eq!(reply["program"], "hole");
-    assert_eq!(reply["env"]["TERM"], "xterm-256color");
+    assert_eq!(reply["env"], serde_json::json!({}));
     assert_eq!(reply["projectDirectory"], "/work/acme-cms");
     let id = reply["instanceId"].as_str().unwrap();
     assert!(instance_id::is_valid(id), "{id}");
@@ -146,7 +146,7 @@ fn prepare_start_adds_the_login_shell_variables_the_pty_lacks() {
         reply["shellEnv"],
         serde_json::json!({"PROJECT_PATH": "/home/user/project"})
     );
-    assert_eq!(reply["env"], serde_json::json!({"TERM": "xterm-256color"}));
+    assert_eq!(reply["env"], serde_json::json!({}));
 
     // a page that could not list its PTY's names adds nothing
     let without = ask(
@@ -156,6 +156,29 @@ fn prepare_start_adds_the_login_shell_variables_the_pty_lacks() {
     );
     assert_eq!(without["ok"], true, "{without}");
     assert_eq!(without["shellEnv"], serde_json::json!({}));
+}
+
+/// Regression: the IDE refuses a PTY variable its own environment has, and an IDE launched from a shell has
+/// `TERM` (which its PTYs list), so the plugin's own `TERM` failed every start, the one without the
+/// login-shell variables too.
+#[test]
+fn prepare_start_adds_no_variable_the_pty_already_has() {
+    let _host = host();
+    let hole = FakeHole::install();
+    hole.set_env("TERM", "xterm-256color");
+    hole.set_env("PROJECT_PATH", "/home/user/project");
+    let reply = ask(
+        &hole,
+        r#"{"hole": 1, "kind": "request", "id": "s", "type": "prepareStart",
+            "config": {"agent": "claude"}, "mode": "agent",
+            "inheritedEnv": ["PATH", "HOME", "FAKE_HOLE_STATE_DIR", "TERM", "COLORTERM"]}"#,
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let added: Vec<&String> = ["env", "shellEnv"]
+        .iter()
+        .flat_map(|key| reply[key].as_object().unwrap().keys())
+        .collect();
+    assert_eq!(added, vec!["PROJECT_PATH"]);
 }
 
 /// A fake Hole 2.8.0 whose settings mount `~/.claude`, and a Claude transcript of the project in the

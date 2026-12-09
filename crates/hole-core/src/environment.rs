@@ -20,8 +20,8 @@ pub const PRINTENV_PROGRAM: &str = "printenv";
 
 pub const PRINTENV_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Variables the PTY environment takes at most: 64, one of them the plugin's own `TERM`.
-pub const MAX_ADDED: usize = 63;
+/// Variables the PTY environment takes at most.
+pub const MAX_ADDED: usize = 64;
 const MAX_NAME_BYTES: usize = 256;
 const MAX_VALUE_BYTES: usize = 4096;
 

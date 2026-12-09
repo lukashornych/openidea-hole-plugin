@@ -54,7 +54,7 @@ describe("protocol", () => {
   it("reads the prepare-start reply", () => {
     const reply = parseReply(fixture("prepare-start-reply.json")) as unknown as PrepareStartReply;
     expect(reply.program).toBe("hole");
-    expect(reply.env).toEqual({ TERM: "xterm-256color" });
+    expect(reply.env).toEqual({});
     expect(reply.shellEnv).toEqual({ PROJECT_PATH: "/home/user/demo" });
     expect(reply.instanceId).toBe("r8tq2c");
     expect(reply.args.at(-1)).toBe(SESSION);
