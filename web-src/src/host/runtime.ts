@@ -4,6 +4,7 @@ import { SessionManager, type StartServices, type Terminals } from "../session/m
 import { projectFolder } from "../session/presentation";
 import { SessionChooser, type TrackingUi } from "../session/tracking";
 import { MetadataPoller } from "../session/poller";
+import { listPtyEnvironment } from "../terminal/ptyEnvironment";
 import { PtyClient } from "../terminal/ptyClient";
 import { Channel, type IdeBridge } from "./channel";
 import { PluginClient } from "./client";
@@ -45,10 +46,39 @@ export function createRuntime(bridge: IdeBridge, terminals: Terminals, trackingU
     if (!reply.ok) throw new Error(reply.error);
     return reply.instances as InstanceInfo[];
   });
+  // the IDE's own environment, which every PTY of this page gets, does not change while the IDE runs; a failed
+  // listing (no grant, the IDE ended the PTY) is tried again at the next start
+  let inheritedEnv: Promise<string[] | null> | undefined;
+  // after the IDE refused them once (e.g. a project environment that removes an IDE variable), never again
+  let shellEnvOff = false;
+  let printenvRefusalTold = false;
+  const printenvRefused = (message: string) => {
+    if (printenvRefusalTold) return;
+    printenvRefusalTold = true;
+    client.notify(
+      "warning",
+      "Hole sandboxes start without your shell variables",
+      `The plugin cannot run printenv (${message}), so variables from your shell profile (e.g. a $PROJECT_PATH in Hole's settings) are missing in the sandboxes. Allow "Run printenv" in Settings › Plugins › Hole › Permissions, or run File › Reload Environment.`,
+    );
+  };
   const services: StartServices = {
     async prepare(config, mode, restart, tracking) {
       try {
-        const reply = await channel.request<PrepareStartReply>({ type: "prepareStart", config, mode, restart, tracking });
+        let names: string[] | undefined;
+        if (!shellEnvOff) {
+          inheritedEnv ??= listPtyEnvironment(pty, printenvRefused);
+          const listing = inheritedEnv;
+          names = (await listing) ?? undefined;
+          if (!names && inheritedEnv === listing) inheritedEnv = undefined;
+        }
+        const reply = await channel.request<PrepareStartReply>({
+          type: "prepareStart",
+          config,
+          mode,
+          restart,
+          tracking,
+          inheritedEnv: names,
+        });
         // a refusal has been shown to the user by the code
         return reply.ok ? reply : null;
       } catch (e) {
@@ -57,6 +87,9 @@ export function createRuntime(bridge: IdeBridge, terminals: Terminals, trackingU
       }
     },
     notify: (level, title, body) => client.notify(level, title, body),
+    shellEnvRefused: () => {
+      shellEnvOff = true;
+    },
     cleanup: (instanceId, agent) => client.cleanupFolders(instanceId, agent),
     chooseSession: chooser
       ? async (config, mode, open) => chooser.choose(config, mode, open, await folderOf(config.projectPath))

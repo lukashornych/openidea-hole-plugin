@@ -53,9 +53,17 @@ and `pty-error {error}` (`src/features/plugins/views/ptyBridge.ts`).
 
 - **The program** needs a `process:<program>` grant and runs as the approved file, never a fresh `PATH` lookup. The
   working directory is always the window's trusted project root; the project path stays an argument.
-- **Environment:** `env` only adds variables; an inherited name is refused. `TERM` is **not** in the environment,
-  so the plugin adds `TERM=xterm-256color` (item 7). Children get the IDE's environment plus the login shell's,
-  read at IDE start and on *File › Reload Environment*.
+- **Environment:** `env` only adds variables; a name the IDE's own process environment has is refused, and so is
+  one that changes what a program loads (`LD_*`, `DYLD_*`, `NODE_OPTIONS`, …, since after `v0.1.58`; `is_loader_env`
+  in `crates/ide-host/src/plugins/execution.rs`); one refused name refuses the whole spawn. `TERM` is **not** in the
+  environment, so the plugin adds `TERM=xterm-256color` (item 7).
+- **A PTY program does not get the login shell's variables.** A process started through the process API does
+  (`ide_core::process::prepare` → `host_env` adds the variables of `$SHELL -ilc` the IDE process lacks), but a PTY
+  program gets only the IDE's own environment (`ide-terminal`, `spawn_impl` → `spawnable_host_vars_in`). On macOS an
+  IDE launched from the Dock takes only `PATH` from the shell, so everything the rc files export is missing — Hole
+  printed `undefined environment variable '$PROJECT_PATH', leaving unexpanded`. *File › Reload Environment* puts
+  them into the IDE's overlay, which PTY programs do get, until the IDE restarts. Seen at `v0.1.58` and on `main`;
+  whether it is intended is not known. The plugin adds them itself (see *The login shell's variables* in [architecture](architecture.md#hole-plugin--the-component)).
 - **At most 8 sessions per plugin per window**, pending spawns included; 256 arguments of 4 KiB; 64 added variables.
   A killed session frees its slot once the host's kill call returns (the process gets its hangup at once; the kill
   1.5 s later runs on its own), so a spawn right after a kill may still be refused at 8.
@@ -94,7 +102,12 @@ disappearing from `hole list` — never from `pty-exit` alone.
 - **A new capability switches the plugin off until the user allows it** (also for a linked folder): its
   contributions — the *Hole* tool window — disappear, and *Settings › Plugins* shows it as *Needs permission* with
   *Review Permissions…* (`crates/ide-host/src/plugins/mod.rs`, `NeedsConsent`). Add the capabilities a change needs
-  in one manifest change.
+  in one manifest change. **A new optional capability is asked only by the install page:** installing or updating
+  from a package shows the page while any capability, optional ones included, is neither granted nor declined
+  (`install_preview`, `needs_consent`), and each optional one can be switched on or off there. A **linked folder**
+  stops only for new required ones (`crates/ide-extension/src/ledger.rs`, `decide`): a new optional one stays off
+  without a word until switched on in *Settings › Plugins › Hole › Permissions* (developer's test with
+  `process:printenv`, 2026-12-09). There is no API to ask for a capability at run time (only `net:ask`).
 - `[capabilities.reasons]` (API 1.19): *Settings › Plugins › <plugin> › Permissions* shows the IDE's description and
   below it *The plugin says:* with the plugin's sentence (item 8).
 - **`process:<program>`** resolves the program on the login shell's `PATH` and pins its content hash; a replaced
@@ -103,7 +116,7 @@ disappearing from `hole list` — never from `pty-exit` alone.
   shown as granted, with no path** (`process:xdg-open` on macOS, item 8): running it fails, so the plugin treats that
   failure like a missing grant.
 - `openidea-plugin check` accepts the manifest with all capabilities the plugin plans to ask for: `process:hole`,
-  `project.read`, `storage` (required); `process:git`, `process:open`, `process:xdg-open`, `process:mkdir`,
+  `project.read`, `storage` (required); `process:git`, `process:printenv`, `process:open`, `process:xdg-open`, `process:mkdir`,
   `process:rm`, `project.write`, `editor.read`, `editor.write`, `fs.read:~/.hole`, `fs.write:~/.hole`,
   `fs.read:~/.claude`, `fs.read:~/.codex`, `clipboard` (optional).
 

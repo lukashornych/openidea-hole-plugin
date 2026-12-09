@@ -53,6 +53,10 @@ pub enum Request {
         /// Track the agent's session, and which session to start in; absent for an untracked start.
         #[serde(default)]
         tracking: Option<TrackingRequest>,
+        /// The variable names a PTY of the page has (its `printenv`); absent when the page could not tell,
+        /// and then nothing is added to the PTY's environment.
+        #[serde(default)]
+        inherited_env: Option<Vec<String>>,
     },
     /// Whether a start asks the consent question or offers the agent's sessions. Reply:
     /// [`SessionOfferReply`].
@@ -304,6 +308,8 @@ pub struct PrepareStartReply {
     pub program: String,
     /// Variables added to the terminal's environment (the PTY environment has no `TERM`).
     pub env: BTreeMap<String, String>,
+    /// The login-shell variables the PTY lacks, added to `env`. They may hold secrets: never logged or kept.
+    pub shell_env: BTreeMap<String, String>,
     #[serde(flatten)]
     pub prepared: PreparedStart,
     /// Why the sandbox starts without image paste although it is on (told once, at the first paste).
@@ -635,6 +641,7 @@ mod tests {
                     mode,
                     restart,
                     tracking,
+                    inherited_env,
                 },
         }) = parse_incoming(&fixture("prepare-start-request.json"))
         else {
@@ -642,6 +649,10 @@ mod tests {
         };
         assert_eq!(id, "3");
         assert_eq!((mode, restart), (StartMode::Agent, false));
+        assert_eq!(
+            inherited_env,
+            Some(vec!["HOME".to_owned(), "PATH".to_owned()])
+        );
         assert_eq!(config.agent_spec(), "claude:research");
         assert_eq!(config.libraries[0].to_argument(), "~/lib:rw");
         assert_eq!(config.agent_args, "--model opus");
@@ -692,6 +703,10 @@ mod tests {
                 &PrepareStartReply {
                     program: "hole".into(),
                     env: BTreeMap::from([("TERM".to_owned(), "xterm-256color".to_owned())]),
+                    shell_env: BTreeMap::from([(
+                        "PROJECT_PATH".to_owned(),
+                        "/home/user/demo".to_owned()
+                    )]),
                     prepared: PreparedStart {
                         instance_id: "r8tq2c".into(),
                         args,

@@ -78,6 +78,7 @@ function prepared(instanceId = `id${String(++ids).padStart(4, "0")}`): PrepareSt
     program: "hole",
     args: ["start", "claude", ".", "--instance-id", instanceId],
     env: { TERM: "xterm-256color" },
+    shellEnv: {},
     instanceId,
     projectDirectory: "/home/user/demo",
     pasteFolder: null,
@@ -92,6 +93,7 @@ describe("SessionManager", () => {
   let terminals: FakeTerminals;
   let listed: InstanceInfo[];
   let notifications: string[];
+  let refusals: number;
   let prepares: { config: SandboxConfig; mode: StartMode; restart: boolean }[];
   let answer: (restart: boolean) => Promise<PrepareStartReply | null>;
   let manager: SessionManager;
@@ -102,6 +104,7 @@ describe("SessionManager", () => {
     terminals = new FakeTerminals();
     listed = [];
     notifications = [];
+    refusals = 0;
     prepares = [];
     answer = () => Promise.resolve(prepared());
     const services: StartServices = {
@@ -110,6 +113,9 @@ describe("SessionManager", () => {
         return answer(restart);
       },
       notify: (_level, title, body) => notifications.push(`${title}: ${body}`),
+      shellEnvRefused: () => {
+        refusals++;
+      },
     };
     // one interval, so a test advances one poll at a time
     const poller = new MetadataPoller(() => Promise.resolve(listed), FAST_INTERVAL_MS, FAST_INTERVAL_MS);
@@ -154,6 +160,45 @@ describe("SessionManager", () => {
     expect(terminals.written.get(view.id)).toBe("hello");
     manager.input(view.id, "x");
     expect(pty.inputs).toEqual([[session.id, "x"]]);
+  });
+
+  it("adds the login-shell variables, and starts without them once when the IDE refuses them", async () => {
+    answer = () => Promise.resolve({ ...prepared(), shellEnv: { PROJECT_PATH: "/home/user/project" } });
+    const { view, session } = await started();
+    expect(session.request.env).toEqual({ PROJECT_PATH: "/home/user/project", TERM: "xterm-256color" });
+
+    session.handlers.error("PTY environment may only add variables");
+    const retry = pty.last();
+    expect(retry.id).not.toBe(session.id);
+    expect(retry.request.env).toEqual({ TERM: "xterm-256color" });
+    expect(retry.request.args).toEqual(session.request.args);
+    expect(refusals).toBe(1);
+    expect(manager.views()[0]).toMatchObject({ id: view.id, state: "starting", instanceId: view.instanceId });
+    expect(notifications).toEqual([]);
+
+    retry.handlers.data("Starting…");
+    retry.handlers.data("…");
+    expect(notifications).toEqual([
+      "Hole sandbox started without your shell variables: The IDE refused to add the variables of your login shell (PTY environment may only add variables), so the sandbox does not see them. File › Reload Environment adds them to new sandboxes.",
+    ]);
+  });
+
+  it("tells only the ordinary failure when the start without the variables fails too", async () => {
+    answer = () => Promise.resolve({ ...prepared(), shellEnv: { PROJECT_PATH: "/home/user/project" } });
+    const { session } = await started();
+    session.handlers.error("process:hole is not approved");
+    pty.last().handlers.error("process:hole is not approved");
+    expect(manager.views()[0].state).toBe("exited");
+    expect(notifications).toEqual(["Hole sandbox not started: The Hole process could not be started: process:hole is not approved"]);
+  });
+
+  it("does not start again without the variables once the program printed something", async () => {
+    answer = () => Promise.resolve({ ...prepared(), shellEnv: { PROJECT_PATH: "/home/user/project" } });
+    const { session } = await started();
+    session.handlers.data("Starting…");
+    session.handlers.error("PTY output limit exceeded");
+    expect(pty.last().id).toBe(session.id);
+    expect(manager.views()[0].state).toBe("exited");
   });
 
   it("opens no tab when the code refuses the start", async () => {

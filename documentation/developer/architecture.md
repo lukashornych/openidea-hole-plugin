@@ -35,6 +35,7 @@ the home directory and the environment as parameters, and runs programs through 
 | `hole::instance_id` | instance IDs (`[a-z0-9]{6}`) from a caller-supplied random source |
 | `paths` | Hole's path rules (`$VAR` expansion, `~`, relative paths) and lexical normalisation |
 | `git` | `git worktree list --porcelain` and the linked-worktree rule |
+| `environment` | the login-shell variables a PTY lacks (`read_missing`: `printenv` minus the page's names, within the PTY's limits) |
 | `agent` | agent sessions: `AgentKind` (hook and resume arguments, session ID shape), `AgentHome::find` (the host folder of the agent's sessions by Hole's mount rules), the Claude transcript and Codex rollout readers over the `AgentFiles` trait, `current_session` (the hook's last event), `args_conflict`, `tracked_home` (why a start is not tracked), `ResumePolicy` / `resume_id`; files: `mod.rs` (kinds, hook, conflicts, resume), `home.rs` (`AgentHome`), `claude.rs`, `codex.rs`, `lines.rs` (bounded JSON-lines reads) |
 | `testing` | native only (`testing` feature): the std `CliRunner`, the fake `hole` harness, temporary directories, samples |
 
@@ -114,7 +115,7 @@ both test suites parse the fixtures in `tests/protocol/`, so the definitions can
 |---|---|---|
 | `probe` | — | `capability: { status: supported \| unsupported \| unavailable \| notFound, message, version }` |
 | `list` | `instanceId?` (validated before Hole runs, so it can never pass for an option) | `instances: InstanceInfo[]` |
-| `prepareStart` | `config: SandboxConfig`, `mode: agent \| debug`, `restart`, `tracking?: { policy: new \| resume (sessionId) \| continue (exitedSession, exitedResumeFailed, runningInstance) }` | `program`, `args`, `env` (`TERM`), `instanceId`, `projectDirectory` (null when unknown), `pasteFolder`, `pasteOff`, `tracking: { agent, resumeId, hooked }` (null when untracked), `trackingOff` (why a start the user wants tracked is not) |
+| `prepareStart` | `config: SandboxConfig`, `mode: agent \| debug`, `restart`, `tracking?: { policy: new \| resume (sessionId) \| continue (exitedSession, exitedResumeFailed, runningInstance) }`, `inheritedEnv?` (the names a PTY has) | `program`, `args`, `env` (`TERM`), `shellEnv` (the login-shell variables the PTY lacks), `instanceId`, `projectDirectory` (null when unknown), `pasteFolder`, `pasteOff`, `tracking: { agent, resumeId, hooked }` (null when untracked), `trackingOff` (why a start the user wants tracked is not) |
 | `sessionOffer` | `config`, `mode`, `open: { instanceId, resumeId }[]` (the running tracked tabs) | `state: off` (`reason`, `olderHole`) \| `consent` (`agent`, `question`, `reason`) \| `offer` (`agent`, `sessions`, `openElsewhere`); inside a task: probe, `resolve`, the agent's files |
 | `setConsent` | `agent`, `track` | — (`consent/<agent>`) |
 | `dismissOlderHole` / `recheckHole` | — | — / `supported`, `text` (the answer to *I have updated*) |
@@ -186,6 +187,25 @@ without a shell and would not expand it). It is asked only when a value needs it
 user by the code itself (a notification, Hole's message never logged); the error reply only tells the page that
 nothing may start.
 
+**The login shell's variables.** A PTY program gets only the IDE's own environment, not the login shell's variables an ordinary process gets
+([platform](platform.md#pty-bridge)), and the IDE refuses a PTY variable its own environment has — which the code
+cannot see. So the page lists its PTY's names once (`terminal/ptyEnvironment.ts`: `printenv` in a throwaway PTY
+session `env-<n>`, before the first `prepareStart`; a successful listing is cached for the page's life since the
+IDE's process environment does not change, a failed one is tried again at the next start; only the names are kept) and sends them as `inheritedEnv`. `prepareStart` runs `printenv` as a
+process and answers the rest in `shellEnv` (`hole_core::environment`): without the terminal's own names and those the
+IDE refuses as loader variables, values over 4 KiB skipped, at most 63 (`HOLE_*` first, then by name). A listing with
+a multi-line value is read again name by name (`printenv NAME`), because macOS' `printenv` has no NUL-separated
+output. Anything that fails (no grant, a listing that fails) gives an empty `shellEnv`: the start goes on as without
+it; when the page's `printenv` gets a host error (its optional permission is off) the page notifies once. The page spawns `env` merged over `shellEnv`; a `pty-error` before any output of a start that carried `shellEnv`
+spawns it once more without (`withoutShellEnv`, the same instance and folders), and the page sends no
+`inheritedEnv` any more (`shellEnvRefused`; e.g. a project environment that removes an IDE variable would otherwise
+double every spawn); only when that start prints something is the refusal notified (once per page), so a lasting
+unrelated failure is reported as itself. Values are
+never logged and live only in the reply and the spawn request. A listing that is ambiguous (a line that is no
+assignment, or a name twice) is read name by name; a name that cannot be read is left out.
+`printenv`, not `env -0`: a `process:env` grant would let the plugin run any program unpinned. Why not the IntelliJ
+plugin's `$SHELL -l -i`: [ADR](../adr/2026-12-09-plugin-adds-the-login-shell-variables-a-pty-lacks.md).
+
 **Session tracking** splits the IntelliJ start (one background thread with blocking questions) at its questions,
 because a call may not wait for the user: `sessionOffer` (probe, `resolve`, `tracked_home`, the consent, the
 sessions) → the page asks (consent, session popup) → `prepareStart` with `tracking`, which decides everything again
@@ -207,6 +227,7 @@ project with many large transcripts lists fewer sessions instead of crashing the
 | `protocol.ts` | the message types (mirror of `protocol.rs`), `SandboxConfig` defaults |
 | `host/channel.ts` | the one channel to the IDE: requests with ids and timeouts (a late reply is dropped), the `pty-*` messages |
 | `host/runtime.ts` | wiring: channel, PTY client, poller, session manager |
+| `terminal/ptyEnvironment.ts` | the variable names a PTY program gets (`printenv` once in a PTY) |
 | `terminal/ptyClient.ts` | the PTY bridge: spawn within the host's limits, ack every chunk on receipt, paced input, a `pty-kill` after any `pty-error` |
 | `terminal/xtermTerminals.ts` | one xterm.js terminal per tab (fit, Unicode 11, IDE theme, the OSC 52 handler, the link provider, the `paste` listener); the only module the tests do not cover |
 | `terminal/osc52.ts`, `terminal/pathLinks.ts`, `terminal/imagePaste.ts` | OSC 52 payloads; path candidates with the wrapped-path joining (a port of the IntelliJ `SandboxPathFilter`); the pasted image and what is typed |
@@ -225,7 +246,8 @@ project with many large transcripts lists fewer sessions instead of crashing the
 **A tab's lifecycle** (`SessionManager`):
 
 - **Start:** at most 8 live sessions (the IDE's limit) → the session questions (`chooseSession`; Esc in the popup
-  starts nothing) → `prepareStart` → only then a tab opens, the program is spawned
+  starts nothing) → `prepareStart` (with the PTY's variable names, see *The login shell's variables* under
+  [`hole-plugin`](#hole-plugin--the-component)) → only then a tab opens, the program is spawned
   in a new PTY session (`t<tab>-<attempt>`, never reused) and the instance subscribes to the poller. A refused start
   opens no tab.
 - **Status:** `hole list` moves `starting` → `running` → `stopping`. Once an instance was seen, a successful poll that

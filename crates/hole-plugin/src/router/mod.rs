@@ -47,7 +47,17 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
             mode,
             restart,
             tracking,
-        } => start::prepare_start(&runner, id, started, config, mode, restart, tracking),
+            inherited_env,
+        } => start::prepare_start(
+            &runner,
+            id,
+            started,
+            config,
+            mode,
+            restart,
+            tracking,
+            inherited_env,
+        ),
         Request::Checkout { directory } => start::checkout(&runner, id, directory),
         Request::SettingsFile {
             scope,

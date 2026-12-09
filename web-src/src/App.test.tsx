@@ -46,6 +46,7 @@ describe("App", () => {
           program: "hole",
           args: [],
           env: {},
+          shellEnv: {},
           instanceId: "r8tq2c",
           projectDirectory: "/home/user/demo",
           pasteFolder: null,

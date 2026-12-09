@@ -59,6 +59,8 @@ export interface StartServices {
    */
   chooseSession?(config: SandboxConfig, mode: StartMode, open: OpenTab[]): Promise<TrackingRequest | null | undefined>;
   notify(level: Level, title: string, body: string): void;
+  /** The IDE refused a start's login-shell variables: later starts go without them. */
+  shellEnvRefused?(): void;
   /** The git checkout of a project directory, for the header; `none` when unknown. */
   checkout?(directory: string): Promise<Checkout>;
   /**
@@ -135,6 +137,10 @@ interface Tab extends TabView {
   exited?: Promise<ExitedSession>;
   /** The ended attempt ended by itself with an error (not by the page). */
   failedByItself: boolean;
+  /** The running attempt's start without the login-shell variables, should the IDE refuse them. */
+  withoutShellEnv?: PrepareStartReply;
+  /** The IDE's refusal of the variables, told once the start without them has run. */
+  shellEnvRefusal?: string;
 }
 
 /** The session an ended attempt was running. */
@@ -158,6 +164,7 @@ export class SessionManager {
   private nextTab = 1;
   private nextAttempt = 1;
   private pendingStarts = 0;
+  private shellEnvRefusalTold = false;
 
   constructor(
     private readonly services: StartServices,
@@ -386,6 +393,9 @@ export class SessionManager {
     tab.failedByItself = false;
     tab.seen = false;
     tab.earlyOutput = "";
+    tab.shellEnvRefusal = undefined;
+    const shellEnv = prepared.shellEnv ?? {};
+    tab.withoutShellEnv = Object.keys(shellEnv).length ? { ...prepared, shellEnv: {}, trackingOff: null } : undefined;
     const size = this.terminals.size(tab.id);
     const handlers: PtyHandlers = {
       data: (data) => this.output(tab, sessionId, data),
@@ -395,7 +405,7 @@ export class SessionManager {
     const request: SpawnRequest = {
       program: prepared.program,
       args: prepared.args,
-      env: prepared.env,
+      env: { ...shellEnv, ...prepared.env },
       cols: size.cols,
       rows: size.rows,
     };
@@ -419,6 +429,19 @@ export class SessionManager {
 
   private output(tab: Tab, sessionId: string, data: string): void {
     if (tab.sessionId !== sessionId) return;
+    tab.withoutShellEnv = undefined;
+    if (tab.shellEnvRefusal !== undefined) {
+      // only now is it known that the variables, not the start itself, were refused
+      if (!this.shellEnvRefusalTold) {
+        this.shellEnvRefusalTold = true;
+        this.services.notify(
+          "warning",
+          "Hole sandbox started without your shell variables",
+          `The IDE refused to add the variables of your login shell (${tab.shellEnvRefusal}), so the sandbox does not see them. File › Reload Environment adds them to new sandboxes.`,
+        );
+      }
+      tab.shellEnvRefusal = undefined;
+    }
     if (tab.earlyOutput.length < EARLY_OUTPUT_LIMIT) {
       tab.earlyOutput = (tab.earlyOutput + data).slice(0, EARLY_OUTPUT_LIMIT);
     }
@@ -470,6 +493,19 @@ export class SessionManager {
 
   private programFailed(tab: Tab, sessionId: string, message: string): void {
     if (tab.sessionId !== sessionId) return;
+    const withoutShellEnv = tab.withoutShellEnv;
+    if (withoutShellEnv) {
+      // the IDE may refuse a variable it has itself (or one it forbids): the same start without them; the
+      // program never ran, so the attempt's folders stay
+      tab.withoutShellEnv = undefined;
+      tab.sessionId = undefined;
+      tab.unsubscribe?.();
+      tab.unsubscribe = undefined;
+      this.services.shellEnvRefused?.();
+      this.launch(tab, withoutShellEnv);
+      if (tab.sessionId) tab.shellEnvRefusal = message;
+      return;
+    }
     const started = tab.earlyOutput.length > 0;
     tab.failedByItself = true;
     this.endAttempt(tab);
@@ -576,6 +612,8 @@ export class SessionManager {
     }
     tab.pasteFolder = undefined;
     tab.sessionId = undefined;
+    tab.withoutShellEnv = undefined;
+    tab.shellEnvRefusal = undefined;
     tab.unsubscribe?.();
     tab.unsubscribe = undefined;
     clearTimeout(tab.goneTimer);

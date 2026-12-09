@@ -7,6 +7,7 @@
 
 pub mod agent;
 pub mod cli;
+pub mod environment;
 pub mod git;
 pub mod hole;
 mod json;

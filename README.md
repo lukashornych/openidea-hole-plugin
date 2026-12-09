@@ -70,6 +70,7 @@ OpenIDEA asks you to grant each capability at installation. Optional ones can be
 | Delete folders (`process:rm`) | no | Deletes those folders when a sandbox ends. Without it they stay in the plugin's directory. |
 | Read `~/.claude` (`fs.read:~/.claude`) | no | Lists your Claude Code sessions of the project, so a sandbox can start in one and a Restart can continue it (only with session tracking on). Without it Claude Code sessions are not tracked. |
 | Read `~/.codex` (`fs.read:~/.codex`) | no | Lists your Codex sessions of the project, so a sandbox can start in one and a Restart can continue it (only with session tracking on). Without it Codex sessions are not tracked. |
+| Run `printenv` (`process:printenv`) | no | Lists environment variables, so a sandbox sees the variables of your login shell (e.g. a `$PROJECT_PATH` in Hole's settings) that OpenIDEA does not pass to the tool window's terminals. Without it they are missing in the sandbox until *File › Reload Environment*, and the first start says so. |
 | Run `git` (`process:git`) | no | Lists the git worktrees of the project for the tool window's project label and for choosing where a favourite starts. Without it the project folder name is shown and no worktrees are offered. |
 
 ## Known limitations
@@ -85,6 +86,9 @@ These come from OpenIDEA's plugin platform; the plugin cannot work around them.
 - **At most 8 sandboxes** run per IDE window.
 - **The shell environment is read when OpenIDEA starts.** After changing your shell profile (for example a new API
   key), run *File › Reload Environment* before starting a sandbox.
+- **At most 63 variables of your login shell** reach a sandbox (OpenIDEA does not pass them to the tool window's
+  terminals, so the plugin adds them, within the IDE's limit of 64 added variables of 4 KiB each). `HOLE_*` variables
+  come first, then by name. *File › Reload Environment* passes all of them until OpenIDEA restarts.
 - **A very fast burst of output** (more than 256 Ki characters faster than the tool window can take them, such as
   `cat` of a large file in a debug shell) ends the sandbox. Ordinary output, image builds and agents are not
   affected.

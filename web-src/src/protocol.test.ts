@@ -38,7 +38,7 @@ describe("protocol", () => {
     };
     expect(agentSpec(config)).toBe("claude:research");
     const tracking = { policy: "continue", exitedSession: SESSION, exitedResumeFailed: false } as const;
-    expect(request("3", { type: "prepareStart", config, mode: "agent", restart: false, tracking })).toEqual(
+    expect(request("3", { type: "prepareStart", config, mode: "agent", restart: false, tracking, inheritedEnv: ["HOME", "PATH"] })).toEqual(
       fixture("prepare-start-request.json"),
     );
     expect(
@@ -55,6 +55,7 @@ describe("protocol", () => {
     const reply = parseReply(fixture("prepare-start-reply.json")) as unknown as PrepareStartReply;
     expect(reply.program).toBe("hole");
     expect(reply.env).toEqual({ TERM: "xterm-256color" });
+    expect(reply.shellEnv).toEqual({ PROJECT_PATH: "/home/user/demo" });
     expect(reply.instanceId).toBe("r8tq2c");
     expect(reply.args.at(-1)).toBe(SESSION);
     expect(reply.projectDirectory).toBe("/home/user/demo");

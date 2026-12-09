@@ -800,14 +800,29 @@ added to its environment. The process ending is therefore the signal that the sa
 
 **Environment.** Hole runs with the environment the IDE gives the programs it starts: the IDE's own plus the
 variables of the user's login shell, which the IDE reads at its start and on *File › Reload Environment*. Hole expands
-`$VAR` in its settings (`environment`, agent arguments) from its own environment, and finds `docker`/`podman` on its
-`PATH`. After changing the shell profile, run *File › Reload Environment* before starting a sandbox. A running sandbox
-keeps the environment it was started with.
+`$VAR` in its settings (`environment`, agent arguments, paths) from its own environment, reads `HOLE_*` switches from
+it, and finds `docker`/`podman` on its `PATH`. After changing the shell profile, run *File › Reload Environment*
+before starting a sandbox. A running sandbox keeps the environment it was started with.
 
-> **OpenIDEA:** the plugin does not read the shell environment before every start (no `$SHELL -l -i -c`, no
-> *Reading shell environment* progress, no *Could not read the environment* dialog): a plugin can only add new
-> variables to a child's environment, not replace inherited ones, and triggering the IDE's reload would need a
-> high-risk permission and touch the whole IDE.
+> **OpenIDEA:** the IDE gives a PTY program only its own environment, without the login shell's variables (a
+> program it starts otherwise gets them), so the plugin adds them itself. Before the first start of the tool window
+> the page runs `printenv` in a PTY and keeps the variable names (never the values); every start then runs `printenv`
+> as an ordinary process and adds the variables the PTY lacks to the environment of `hole start`, except the
+> terminal's and the shell's own (`TERM`, `COLORTERM`, `TERM_PROGRAM`, `TERM_PROGRAM_VERSION`, `PWD`, `OLDPWD`,
+> `SHLVL`, `_`) and those the IDE refuses because they
+> change what a program loads (`LD_*`, `DYLD_*`, `NODE_OPTIONS`, …). The IDE takes at most 64 added variables of at
+> most 4 KiB each: `HOLE_*` variables come first, then by name; the rest is left out (only their count is logged).
+> This needs the optional `process:printenv` permission. Without it the first start of the tool window notifies
+> *Hole sandboxes start without your shell variables* (once per tool window) and points to the permission and to
+> *File › Reload Environment*. When a listing fails otherwise (the page's is tried again at the next
+> start), the sandbox starts without them, as before. When the IDE refuses the added variables, the start is
+> repeated once without them; once that start prints something, a notification says *Hole sandbox started without
+> your shell variables* (once per tool window; when it fails too, only its own error is shown), and later starts of
+> the tool window go without them; *File › Reload Environment* also adds
+> them, until the IDE restarts. The plugin does not read the shell environment before every start (no
+> `$SHELL -l -i -c`, no *Reading shell environment* progress, no *Could not read the environment* dialog): it cannot
+> run the user's shell under a pinned permission, and triggering the IDE's reload would need a high-risk permission
+> and touch the whole IDE.
 
 **Approving `hole`.** `hole` runs under the plugin's `process:hole` permission. The IDE pins the approved file by its
 content, so after `hole update` it asks the user to approve `hole` again before the plugin can run it.

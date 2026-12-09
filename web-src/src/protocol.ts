@@ -62,7 +62,15 @@ export function agentSpec(config: SandboxConfig): string {
 export type Request =
   | { type: "probe" }
   | { type: "list"; instanceId?: string }
-  | { type: "prepareStart"; config: SandboxConfig; mode: StartMode; restart: boolean; tracking?: TrackingRequest }
+  | {
+      type: "prepareStart";
+      config: SandboxConfig;
+      mode: StartMode;
+      restart: boolean;
+      tracking?: TrackingRequest;
+      /** The variable names a PTY of the page has; absent when the page could not list them. */
+      inheritedEnv?: string[];
+    }
   | { type: "sessionOffer"; config: SandboxConfig; mode: StartMode; open: OpenTab[] }
   | { type: "setConsent"; agent: AgentKind; track: boolean }
   | { type: "dismissOlderHole" }
@@ -300,6 +308,8 @@ export interface PrepareStartReply {
   program: string;
   args: string[];
   env: Record<string, string>;
+  /** The login-shell variables the PTY lacks, added to `env`. They may hold secrets: never logged or kept. */
+  shellEnv: Record<string, string>;
   instanceId: string;
   /** Absolute; null when the code could not resolve it. */
   projectDirectory: string | null;

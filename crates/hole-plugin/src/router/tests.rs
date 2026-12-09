@@ -127,6 +127,37 @@ fn prepare_start_gives_the_terminal_program_in_a_task() {
     assert!(host.notifications().is_empty());
 }
 
+/// Regression: a PTY program gets only the IDE's own environment, so a variable from the rc files that a
+/// Hole setting references (`"PROJECT_PATH": "$PROJECT_PATH"`) reached the sandbox unexpanded.
+#[test]
+fn prepare_start_adds_the_login_shell_variables_the_pty_lacks() {
+    let _host = host();
+    let hole = FakeHole::install();
+    hole.set_env("PROJECT_PATH", "/home/user/project");
+    hole.set_env("LD_LIBRARY_PATH", "/opt/lib");
+    let reply = ask(
+        &hole,
+        r#"{"hole": 1, "kind": "request", "id": "s", "type": "prepareStart",
+            "config": {"agent": "claude"}, "mode": "agent",
+            "inheritedEnv": ["PATH", "HOME", "FAKE_HOLE_STATE_DIR"]}"#,
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(
+        reply["shellEnv"],
+        serde_json::json!({"PROJECT_PATH": "/home/user/project"})
+    );
+    assert_eq!(reply["env"], serde_json::json!({"TERM": "xterm-256color"}));
+
+    // a page that could not list its PTY's names adds nothing
+    let without = ask(
+        &hole,
+        r#"{"hole": 1, "kind": "request", "id": "t", "type": "prepareStart",
+            "config": {"agent": "claude"}, "mode": "agent"}"#,
+    );
+    assert_eq!(without["ok"], true, "{without}");
+    assert_eq!(without["shellEnv"], serde_json::json!({}));
+}
+
 /// A fake Hole 2.8.0 whose settings mount `~/.claude`, and a Claude transcript of the project in the
 /// mock's files; the session's ID.
 fn tracked_claude(host: &MockHost, hole: &FakeHole) -> &'static str {

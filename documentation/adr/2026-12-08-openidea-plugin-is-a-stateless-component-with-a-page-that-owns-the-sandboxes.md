@@ -9,7 +9,7 @@ prs: []
 areas: [crates/hole-core/src, crates/hole-plugin/src, web-src/src, web-src/src/session, web-src/src/terminal, web-src/src/dialogs, plugin.toml, settings.schema.json, scripts/]
 supersedes: []
 superseded-by: []
-relates: []
+relates: [2026-12-09-plugin-adds-the-login-shell-variables-a-pty-lacks]
 ---
 
 # The OpenIDEA plugin is a stateless Rust component with a Preact page that owns the sandboxes

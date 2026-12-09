@@ -1,11 +1,12 @@
 //! A start and its form: the Hole probe and poll, the start itself and the facts the form shows.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use hole_core::HOLE_PROGRAM;
 use hole_core::agent::{self, AgentKind};
 use hole_core::cli::CliRunner;
+use hole_core::environment;
 use hole_core::git::{self, Checkout};
 use hole_core::hole::Hole;
 use hole_core::hole::command::{SessionHook, StartMode, parse_agent_args};
@@ -58,6 +59,7 @@ pub(super) fn list<R: CliRunner>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_start<R: CliRunner>(
     runner: impl Fn(Duration) -> R,
     id: &str,
@@ -66,6 +68,7 @@ pub(super) fn prepare_start<R: CliRunner>(
     mode: StartMode,
     restart: bool,
     tracking: Option<TrackingRequest>,
+    inherited_env: Option<Vec<String>>,
 ) -> String {
     // the probe and `settings resolve` together may take longer than a call
     let _task = host::begin_task(
@@ -131,6 +134,17 @@ pub(super) fn prepare_start<R: CliRunner>(
             &PrepareStartReply {
                 program: HOLE_PROGRAM.to_owned(),
                 env: BTreeMap::from([("TERM".to_owned(), "xterm-256color".to_owned())]),
+                shell_env: match inherited_env {
+                    Some(names) => shell_env(&runner, &names.into_iter().collect()),
+                    None => {
+                        host::log(
+                            LogLevel::Info,
+                            "Sandbox starts without the login-shell variables: the tool window could not \
+                             list its terminal's variables (printenv in a PTY)",
+                        );
+                        BTreeMap::new()
+                    }
+                },
                 prepared,
                 paste_off,
                 tracking: tracked,
@@ -145,6 +159,32 @@ pub(super) fn prepare_start<R: CliRunner>(
             );
             host::notify(NotificationLevel::Error, &refusal.title, &refusal.body);
             error_reply(id, refusal.reason)
+        }
+    }
+}
+
+/// The login-shell variables the page's PTY lacks; none when they cannot be read, so the start goes on as
+/// it would without them. Only counts are logged: the values may be secrets.
+fn shell_env(runner: &impl CliRunner, inherited: &BTreeSet<String>) -> BTreeMap<String, String> {
+    match environment::read_missing(runner, inherited) {
+        Ok(missing) => {
+            host::log(
+                LogLevel::Info,
+                &format!(
+                    "Sandbox start: {} login-shell variables added, {} left out (PTY limits); the terminal has {}",
+                    missing.variables.len(),
+                    missing.left_out,
+                    inherited.len()
+                ),
+            );
+            missing.variables
+        }
+        Err(e) => {
+            host::log(
+                LogLevel::Info,
+                &format!("Sandbox starts without the login-shell variables: {e}"),
+            );
+            BTreeMap::new()
         }
     }
 }
