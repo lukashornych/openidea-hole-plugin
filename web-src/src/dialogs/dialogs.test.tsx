@@ -1,12 +1,10 @@
 import { render } from "preact";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { favouriteOf } from "../favourites/model";
 import { absolutePath, startFavourite } from "../favourites/start";
 import type { PluginClient } from "../host/client";
 import { defaultConfig } from "../protocol";
 import { prefillOf } from "./EditFavourites";
-import { FavouritesPopup } from "./FavouritesPopup";
-import { locationStateOf } from "./LocationsPopup";
 
 function fakeClient(overrides: Partial<PluginClient> = {}): PluginClient {
   return {
@@ -25,12 +23,10 @@ function fakeClient(overrides: Partial<PluginClient> = {}): PluginClient {
 }
 
 describe("dialog states", () => {
-  it("reads the prefill and the location state leniently", () => {
+  it("reads the prefill leniently", () => {
     const favourite = favouriteOf("Mine", "global", { ...defaultConfig(), projectPath: "/x" }, true);
     expect(prefillOf({ prefill: favourite })).toMatchObject({ name: "Mine", scope: "global", projectPath: "/x" });
     expect(prefillOf(null)).toBeUndefined();
-    expect(locationStateOf({ favourite, mode: "debug" })).toMatchObject({ mode: "debug", favourite: { name: "Mine" } });
-    expect(locationStateOf({ mode: "agent" })).toBeUndefined();
   });
 });
 
@@ -45,44 +41,21 @@ describe("starting a favourite", () => {
   it("starts at a stored path, or asks where when it is gone or not stored", async () => {
     const stored = favouriteOf("Here", "project", { ...defaultConfig(), projectPath: "sub" }, true);
     const client = fakeClient();
-    await startFavourite(client, stored, "debug", "tw1");
+    expect(await startFavourite(client, stored, "debug", "tw1")).toBe(true);
     expect(client.startSandbox).toHaveBeenCalledWith({ ...stored.config, projectPath: "sub" }, "debug", "tw1");
 
     const gone = fakeClient({ isDirectory: () => Promise.resolve(false) });
-    await startFavourite(gone, stored, "agent");
+    expect(await startFavourite(gone, stored, "agent")).toEqual({ favourite: stored, mode: "agent", origin: undefined });
     expect(gone.notify).toHaveBeenCalledWith(
       "warning",
       "Project path not found",
       "The project path 'sub' of favourite 'Here' does not exist; choose where to start.",
     );
-    expect(gone.openDialog).toHaveBeenCalledWith("locations", { favourite: stored, mode: "agent", origin: undefined });
 
     const choose = fakeClient();
-    await startFavourite(choose, { ...stored, projectPath: "" }, "agent");
-    expect(choose.openDialog).toHaveBeenCalledWith("locations", expect.anything());
+    const unstored = { ...stored, projectPath: "" };
+    expect(await startFavourite(choose, unstored, "agent", "tw1")).toEqual({ favourite: unstored, mode: "agent", origin: "tw1" });
     expect(choose.startSandbox).not.toHaveBeenCalled();
-  });
-});
-
-describe("FavouritesPopup", () => {
-  afterEach(() => {
-    document.body.innerHTML = "";
-  });
-
-  it("lists New Sandbox…, the favourites and Edit Favourites…", async () => {
-    const root = document.createElement("div");
-    document.body.append(root);
-    const favourite = favouriteOf("Review", "project", defaultConfig(), false);
-    const client = fakeClient({ favourites: () => Promise.resolve({ project: [favourite], global: [] }) });
-    const close = vi.fn();
-    render(<FavouritesPopup client={client} close={close} />, root);
-    await vi.waitFor(() => expect(root.textContent).toContain("Review"));
-    expect(root.textContent).toContain("This project");
-    expect(root.textContent).toContain("Edit Favourites…");
-    [...root.querySelectorAll("button")].find((b) => b.textContent === "New Sandbox…")!.click();
-    await vi.waitFor(() => expect(close).toHaveBeenCalled());
-    expect(client.openDialog).toHaveBeenCalledWith("new-sandbox", { origin: "tw1" });
-    render(null, root);
   });
 });
 
@@ -136,10 +109,17 @@ describe("the Network dialog", () => {
     act(() => {
       rows[1].dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }));
     });
-    const remove = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent === "Remove");
-    act(() => remove()[0].click());
+    // the list scrolls under its actions, which stay; the IDE's title bar and Close are the dialog's only ones
+    const toolbar = root.querySelector(".table-panel > .toolbar")!;
+    expect(toolbar.closest(".scroll")).toBeNull();
+    expect(root.querySelector(".table-panel > .scroll table")).not.toBeNull();
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Close")).toBe(false);
+    expect(root.querySelector(".dialog-title")).toBeNull();
+    expect(root.querySelector(".context")?.textContent).toBe("app · claude · r8tq2c");
+    act(() => toolbar.querySelector<HTMLButtonElement>('[aria-label="Remove"]')!.click());
     calls.length = 0;
-    act(() => remove().at(-1)!.click());
+    const confirm = [...root.querySelectorAll<HTMLButtonElement>(".dialog button")].find((b) => b.textContent === "Remove")!;
+    act(() => confirm.click());
     await settle();
     expect(calls.indexOf("offer")).toBeLessThan(calls.indexOf("editEntries"));
     expect(calls).toContain("modify list");

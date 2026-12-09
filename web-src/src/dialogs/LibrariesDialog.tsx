@@ -4,6 +4,7 @@
  * applies on the next start.
  */
 import { useEffect, useState } from "preact/hooks";
+import { Icon } from "../ui/icons";
 import { Overlay } from "../ui/Overlay";
 import {
   type LibraryRow,
@@ -117,12 +118,6 @@ export function LibrariesDialog({ client, close }: DialogProps) {
             {message || "The settings files could not be read."}
           </p>
         )}
-        <div class="buttons">
-          <span class="spacer" />
-          <button type="button" class="primary" onClick={close}>
-            Close
-          </button>
-        </div>
       </div>
     );
   }
@@ -225,113 +220,124 @@ export function LibrariesDialog({ client, close }: DialogProps) {
 
   return (
     <div class="dialog-page">
-      <p class="dialog-title">
-        Libraries · {s.folder} · {s.agentSpec} ({s.instanceId})
+      <p class="context">
+        {s.folder} · {s.agentSpec} · {s.instanceId}
       </p>
-      <div class="scroll">
-        <table class="table">
-          <thead>
-            <tr>
-              <th>Host path</th>
-              <th>Mount path</th>
-              <th>Access</th>
-              <th>Source</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => {
-              const key = `${row.source}:${row.hostPath}`;
-              return (
-                <tr
-                  key={key}
-                  class={key === selected ? "selected" : ""}
-                  onClick={() => setSelected(key)}
-                  onDblClick={() => edit(row)}
-                >
-                  <td>
-                    {row.warning ? "⚠ " : ""}
-                    {row.hostPath}
-                  </td>
-                  <td>
-                    {row.valid ? (
-                      row.mountPath
-                    ) : (
-                      <span class="dim">(not a valid library value)</span>
-                    )}
-                  </td>
-                  <td>{row.readWrite ? "read-write" : "read-only"}</td>
-                  <td>{sourceText(row)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {current?.warning && <p class="hint">{current.warning}</p>}
-        {current?.source === "profile" && (
+      <div class="table-panel">
+        <div class="toolbar" role="toolbar">
+          <button
+            type="button"
+            class="k-ib"
+            title="Add…"
+            aria-label="Add…"
+            disabled={busy}
+            onClick={() =>
+              setInput({
+                edit: "add",
+                scope: "global",
+                hostPath: "",
+                mountPath: "",
+                readWrite: false,
+              })
+            }
+          >
+            <Icon name="add" />
+          </button>
+          <button
+            type="button"
+            class="k-ib"
+            title="Remove"
+            aria-label="Remove"
+            disabled={busy || !editable}
+            onClick={() => current && setConfirm(current)}
+          >
+            <Icon name="remove" />
+          </button>
+          <button
+            type="button"
+            class="k-ib"
+            title="Edit…"
+            aria-label="Edit…"
+            disabled={busy || !editable}
+            onClick={() => current && edit(current)}
+          >
+            <Icon name="edit" />
+          </button>
+          <span class="separator" />
+          <button
+            type="button"
+            class="k-ib"
+            title="Refresh"
+            aria-label="Refresh"
+            disabled={busy}
+            onClick={() => void run(() => load(s, snapshot))}
+          >
+            <Icon name="refresh" />
+          </button>
+        </div>
+        <div class="scroll">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Host path</th>
+                <th>Mount path</th>
+                <th>Access</th>
+                <th>Source</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const key = `${row.source}:${row.hostPath}`;
+                return (
+                  <tr
+                    key={key}
+                    class={key === selected ? "selected" : ""}
+                    onClick={() => setSelected(key)}
+                    onDblClick={() => edit(row)}
+                  >
+                    <td>
+                      {row.warning ? "⚠ " : ""}
+                      {row.hostPath}
+                    </td>
+                    <td>
+                      {row.valid ? (
+                        row.mountPath
+                      ) : (
+                        <span class="dim">(not a valid library value)</span>
+                      )}
+                    </td>
+                    <td>{row.readWrite ? "read-write" : "read-only"}</td>
+                    <td>{sourceText(row)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {current?.warning && <p class="hint">{current.warning}</p>}
+          {current?.source === "profile" && (
+            <p class="hint">
+              From the profile '{profile}' (or a profile it extends) — edit the
+              settings file
+            </p>
+          )}
           <p class="hint">
-            From the profile '{profile}' (or a profile it extends) — edit the
-            settings file
+            Git worktree links are not listed
+            {profile ? "" : "; neither are the libraries of a profile"}.
           </p>
-        )}
-        <p class="hint">
-          Git worktree links are not listed
-          {profile ? "" : "; neither are the libraries of a profile"}.
-        </p>
-        {problems.map((p) => (
-          <p key={p} class="hint">
-            {p}
-          </p>
-        ))}
-        {changed && !s.running && (
-          <p class="hint">
-            The sandbox has exited: press Restart in the sandbox header to start
-            it with the changed libraries.
-          </p>
-        )}
+          {problems.map((p) => (
+            <p key={p} class="hint">
+              {p}
+            </p>
+          ))}
+          {changed && !s.running && (
+            <p class="hint">
+              The sandbox has exited: press Restart in the sandbox header to start
+              it with the changed libraries.
+            </p>
+          )}
+        </div>
       </div>
       {message && <p class="error">{message}</p>}
-      <div class="buttons">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() =>
-            setInput({
-              edit: "add",
-              scope: "global",
-              hostPath: "",
-              mountPath: "",
-              readWrite: false,
-            })
-          }
-        >
-          Add…
-        </button>
-        <button
-          type="button"
-          disabled={busy || !editable}
-          onClick={() => current && edit(current)}
-        >
-          Edit…
-        </button>
-        <button
-          type="button"
-          disabled={busy || !editable}
-          onClick={() => current && setConfirm(current)}
-        >
-          Remove
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void run(() => load(s, snapshot))}
-        >
-          Refresh
-        </button>
-        <span class="spacer" />
-        <button type="button" class="primary" onClick={close}>
-          Close
-        </button>
-      </div>
       {input && (
         <Overlay wide form onEscape={() => setInput(undefined)}>
           <p class="dialog-title">

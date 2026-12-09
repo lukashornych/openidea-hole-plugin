@@ -1,7 +1,7 @@
 ---
 title: The OpenIDEA plugin is a stateless Rust component with a Preact page that owns the sandboxes
 date: 2026-12-08
-updated: 2026-12-09 01:30
+updated: 2026-12-09 22:30
 status: accepted
 kind: feature
 issues: []
@@ -9,7 +9,7 @@ prs: []
 areas: [crates/hole-core/src, crates/hole-plugin/src, web-src/src, web-src/src/session, web-src/src/terminal, web-src/src/dialogs, plugin.toml, settings.schema.json, scripts/]
 supersedes: []
 superseded-by: []
-relates: [2026-12-09-plugin-adds-the-login-shell-variables-a-pty-lacks]
+relates: [2026-12-09-plugin-adds-the-login-shell-variables-a-pty-lacks, 2026-12-09-pages-port-openidea-controls-and-draw-their-own-popups]
 ---
 
 # The OpenIDEA plugin is a stateless Rust component with a Preact page that owns the sandboxes
@@ -44,7 +44,7 @@ OpenIDEA's plugin API (1.21, OpenIDEA 0.1.58) differs from IntelliJ's in ways th
 | Stop = `pty-kill`; no *Stopping…* state, no *Force Stop* | The PTY bridge has only kill (SIGHUP, SIGKILL after 1.5 s); Hole treats SIGHUP like SIGINT | README *Known limitations* |
 | Terminal: `@xterm/xterm` built from source; OSC 52, path links and image paste on top of it | Web pages get no terminal component from the IDE | `web-src/src/terminal/` |
 | Page framework: Preact + TypeScript + Vite (D2) | Many stateful widgets; React-compatible markup of OpenIDEA's own components can be borrowed | `web-src/` |
-| API target `^1.21`, SDK at tag `v0.1.58` (D3) | The last released API with popup dialogs (`popup = true`) | `plugin.toml`, `Cargo.toml` |
+| API target `^1.21`, SDK at tag `v0.1.58` (D3) | The last released API with popup dialogs (`popup = true`); the pages no longer use them ([2026-12-09](2026-12-09-pages-port-openidea-controls-and-draw-their-own-popups.md)) | `plugin.toml`, `Cargo.toml` |
 | Per-instance folders under `fs::plugin_dir()`, created with `mkdir -p` (`process:mkdir`) and removed with `rm -rf` (`process:rm`), optional (D4) | The `fs` API cannot create or delete directories, and Hole skips a missing `--library` folder | `crates/hole-plugin/src/folders.rs` |
 | Favourites in `host::storage` (`favourites/global`, `favourites/project/<FNV-1a of the root>`) (D5) | Storage has no project scope and keys are at most 256 bytes | `crates/hole-plugin/src/store.rs` |
 | Network and Libraries are modal web dialogs with in-page Add inputs | Plugin dialogs are pages; a second native prompt would block the poll of every sandbox | `web-src/src/dialogs/` |

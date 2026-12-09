@@ -24,6 +24,7 @@ import type {
   NetworkSetting,
   Scope,
 } from "../protocol";
+import { Icon } from "../ui/icons";
 import { Overlay } from "../ui/Overlay";
 import type { DialogProps } from "./page";
 
@@ -292,62 +293,23 @@ export function NetworkDialog({ client, close }: DialogProps) {
     const saved = files[which];
     return (
       <>
-        {readOnly && (
-          <p class="hint">
-            Unrestricted network: everything is already allowed
-          </p>
-        )}
-        <table class="table">
-          <thead>
-            <tr>
-              <th>Entry</th>
-              <th>Source</th>
-              <th>Saved in</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((r) => (
-              <tr
-                key={r.entry.entry + r.entry.source}
-                class={selected.includes(r.entry.entry) ? "selected" : ""}
-                onClick={(e) =>
-                  setSelected(
-                    e.ctrlKey || e.metaKey
-                      ? selected.includes(r.entry.entry)
-                        ? selected.filter((x) => x !== r.entry.entry)
-                        : [...selected, r.entry.entry]
-                      : [r.entry.entry],
-                  )
-                }
-              >
-                <td>{r.entry.entry}</td>
-                <td>{r.entry.source}</td>
-                <td>{savedInText(r)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {current && explanation(current) && (
-          <p class="hint">{explanation(current)}</p>
-        )}
-        {(["global", "project"] as const).map((scope) =>
-          saved?.[scope].problem ? (
-            <p key={scope} class="hint">
-              The {scope} settings file counts as empty: {saved[scope].problem}
-            </p>
-          ) : null,
-        )}
         {!readOnly && (
-          <div class="toolbar">
+          <div class="toolbar" role="toolbar">
             <button
               type="button"
+              class="k-ib"
+              title="Add…"
+              aria-label="Add…"
               disabled={busy}
               onClick={() => setAdding({ setting: which, text: "" })}
             >
-              Add…
+              <Icon name="add" />
             </button>
             <button
               type="button"
+              class="k-ib"
+              title="Remove"
+              aria-label="Remove"
               disabled={
                 busy ||
                 !list.some((r) => selected.includes(r.entry.entry)) ||
@@ -357,17 +319,68 @@ export function NetworkDialog({ client, close }: DialogProps) {
               }
               onClick={() => remove(which)}
             >
-              Remove
+              <Icon name="remove" />
             </button>
+            <span class="separator" />
             <button
               type="button"
+              class="k-ib"
+              title="Refresh"
+              aria-label="Refresh"
               disabled={busy}
               onClick={() => void run(() => loadEntries(s, which, removed))}
             >
-              Refresh
+              <Icon name="refresh" />
             </button>
           </div>
         )}
+        <div class="scroll">
+          {readOnly && (
+            <p class="hint">
+              Unrestricted network: everything is already allowed
+            </p>
+          )}
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Entry</th>
+                <th>Source</th>
+                <th>Saved in</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((r) => (
+                <tr
+                  key={r.entry.entry + r.entry.source}
+                  class={selected.includes(r.entry.entry) ? "selected" : ""}
+                  onClick={(e) =>
+                    setSelected(
+                      e.ctrlKey || e.metaKey
+                        ? selected.includes(r.entry.entry)
+                          ? selected.filter((x) => x !== r.entry.entry)
+                          : [...selected, r.entry.entry]
+                        : [r.entry.entry],
+                    )
+                  }
+                >
+                  <td>{r.entry.entry}</td>
+                  <td>{r.entry.source}</td>
+                  <td>{savedInText(r)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {current && explanation(current) && (
+            <p class="hint">{explanation(current)}</p>
+          )}
+          {(["global", "project"] as const).map((scope) =>
+            saved?.[scope].problem ? (
+              <p key={scope} class="hint">
+                The {scope} settings file counts as empty: {saved[scope].problem}
+              </p>
+            ) : null,
+          )}
+        </div>
       </>
     );
   };
@@ -377,33 +390,7 @@ export function NetworkDialog({ client, close }: DialogProps) {
     const wild = name ? wildcard(name) : undefined;
     return (
       <>
-        <table class="table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Count</th>
-              <th>Last seen</th>
-            </tr>
-          </thead>
-          <tbody>
-            {blocked.map((b) => (
-              <tr
-                key={b.name}
-                class={selected.includes(b.name) ? "selected" : ""}
-                onClick={() => setSelected([b.name])}
-                onDblClick={() => !s.unrestricted && prefill(allow(b.name))}
-              >
-                <td>{b.name}</td>
-                <td>{b.count}</td>
-                <td>{localTime(b.lastSeen)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {s.unrestricted && (
-          <p class="hint">Unrestricted network: nothing is blocked.</p>
-        )}
-        <div class="toolbar">
+        <div class="toolbar" role="toolbar">
           <button
             type="button"
             disabled={!name || s.unrestricted}
@@ -427,13 +414,45 @@ export function NetworkDialog({ client, close }: DialogProps) {
               Allow {wild.split(":")[0]}
             </button>
           )}
+          <span class="spacer" />
           <button
             type="button"
+            class="k-ib"
+            title="Refresh"
+            aria-label="Refresh"
             disabled={busy || s.unrestricted}
             onClick={() => void run(() => loadBlocked(s))}
           >
-            Refresh
+            <Icon name="refresh" />
           </button>
+        </div>
+        <div class="scroll">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Count</th>
+                <th>Last seen</th>
+              </tr>
+            </thead>
+            <tbody>
+              {blocked.map((b) => (
+                <tr
+                  key={b.name}
+                  class={selected.includes(b.name) ? "selected" : ""}
+                  onClick={() => setSelected([b.name])}
+                  onDblClick={() => !s.unrestricted && prefill(allow(b.name))}
+                >
+                  <td>{b.name}</td>
+                  <td>{b.count}</td>
+                  <td>{localTime(b.lastSeen)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {s.unrestricted && (
+            <p class="hint">Unrestricted network: nothing is blocked.</p>
+          )}
         </div>
       </>
     );
@@ -526,9 +545,6 @@ export function NetworkDialog({ client, close }: DialogProps) {
 
   return (
     <div class="dialog-page">
-      <p class="dialog-title">
-        Network · {s.folder} · {s.agentSpec} ({s.instanceId})
-      </p>
       <div class="tabs-row" role="tablist">
         {(
           [
@@ -550,17 +566,14 @@ export function NetworkDialog({ client, close }: DialogProps) {
             {label}
           </button>
         ))}
+        <p class="context">
+          {s.folder} · {s.agentSpec} · {s.instanceId}
+        </p>
       </div>
-      <div class="scroll">
+      <div class="table-panel">
         {tab === "blocked" ? blockedTab() : entriesTab(tab)}
       </div>
       {message && <p class="error">{message}</p>}
-      <div class="buttons">
-        <span class="spacer" />
-        <button type="button" class="primary" onClick={close}>
-          Close
-        </button>
-      </div>
       {addInput}
       {confirm && (
         <Overlay onEscape={() => setConfirm(undefined)}>

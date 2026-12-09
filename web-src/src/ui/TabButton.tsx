@@ -1,7 +1,7 @@
 /** A tab of a pane's strip. */
 import { type TabView, SessionManager as Manager } from "../session/manager";
 import { tabTitle, tooltip } from "../session/presentation";
-import { BugIcon, StatusDot } from "./icons";
+import { BugIcon, Icon, StatusDot } from "./icons";
 
 interface TabButtonProps {
   tab: TabView;
@@ -50,7 +50,7 @@ export function TabButton(props: TabButtonProps) {
       <span class="tab-title">{tabTitle(tab.config, tab.agentTitle, Manager.folderOf(tab))}</span>
       <button
         type="button"
-        class="tab-close"
+        class="tab-close k-ib small"
         title="Close"
         aria-label="Close"
         onClick={(e) => {
@@ -58,7 +58,7 @@ export function TabButton(props: TabButtonProps) {
           props.onClose();
         }}
       >
-        ×
+        <Icon name="close" />
       </button>
     </div>
   );

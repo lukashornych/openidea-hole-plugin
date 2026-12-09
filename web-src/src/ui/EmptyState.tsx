@@ -1,7 +1,7 @@
 /** The tool window without tabs: New Sandbox, the favourites, why Hole cannot start. */
 import type { AppProps } from "../App";
-import { type EmptyStateLine, emptyState } from "../favourites/model";
-import type { HoleCapability } from "../protocol";
+import { type EmptyStateLine, type Favourite, emptyState } from "../favourites/model";
+import type { HoleCapability, StartMode } from "../protocol";
 
 /** Why Hole cannot start, undefined when it can or was not probed yet. */
 function cannotStart(capability?: HoleCapability): string | undefined {
@@ -10,81 +10,80 @@ function cannotStart(capability?: HoleCapability): string | undefined {
     : undefined;
 }
 
-export function EmptyState(props: AppProps & { starting: boolean }) {
-  const reason = cannotStart(props.capability);
-  const line = (l: EmptyStateLine, index: number) => {
+export function EmptyState(
+  props: Omit<AppProps, "onFavourite"> & {
+    starting: boolean;
+    onFavourite(favourite: Favourite, mode: StartMode): void;
+    /** More…: the favourites popup under the row. */
+    onMore(link: Element): void;
+  },
+) {
+  const lines = emptyState(props.favourites, cannotStart(props.capability));
+  const text = (kind: EmptyStateLine["kind"]) => lines.find((l) => l.kind === kind)?.text;
+  const listed = lines.filter((l) => l.kind === "header" || l.kind === "favourite" || l.kind === "disabledFavourite");
+  const more = lines.some((l) => l.kind === "moreAndEdit");
+  const row = (l: EmptyStateLine, index: number) => {
     switch (l.kind) {
-      case "title":
-        return <p key={index}>{l.text}</p>;
-      case "newSandbox":
-        return (
-          <p key={index}>
-            <button type="button" class="link" disabled={props.starting} onClick={props.onNewSandbox}>
-              {l.text}
-            </button>
-          </p>
-        );
-      case "hint":
-        return (
-          <p key={index} class="hint">
-            {l.text}
-          </p>
-        );
-      case "gap":
-        return <p key={index}>&nbsp;</p>;
       case "header":
         return (
-          <p key={index} class="hint">
+          <li key={index} class="k-sect">
             {l.text}
-          </p>
+          </li>
         );
       case "favourite":
         return (
-          <p key={index} class="favourite">
+          <li key={index}>
             <button
               type="button"
-              class="link"
+              class="k-row"
               disabled={props.starting}
               // Shift must still be held when the button is released
               onClick={(e) => props.onFavourite(l.favourite, e.shiftKey ? "debug" : "agent")}
             >
-              {l.text}
-            </button>{" "}
-            <span class="hint">{l.secondary}</span>
-          </p>
+              <span class="k-row-label">{l.text}</span>
+              <span class="k-row-detail">{l.secondary}</span>
+            </button>
+          </li>
         );
       case "disabledFavourite":
         return (
-          <p key={index} class="hint">
-            {l.text} {l.secondary}
-          </p>
+          <li key={index} class="k-row disabled">
+            <span class="k-row-label">{l.text}</span>
+            <span class="k-row-detail">{l.secondary}</span>
+          </li>
         );
-      case "capability":
-        return (
-          <p key={index} class="notice">
-            {l.text}
-          </p>
-        );
-      case "moreAndEdit":
-        return (
-          <p key={index}>
-            <button type="button" class="link" onClick={props.onFavourites}>
-              More…
-            </button>{" "}
-            <button type="button" class="link" onClick={props.onEditFavourites}>
-              {l.text}
-            </button>
-          </p>
-        );
-      case "editFavourites":
-        return (
-          <p key={index}>
-            <button type="button" class="link" onClick={props.onEditFavourites}>
-              {l.text}
-            </button>
-          </p>
-        );
+      default:
+        return null;
     }
   };
-  return <div class="empty">{emptyState(props.favourites, reason).map(line)}</div>;
+  return (
+    <div class="empty">
+      <h1 class="empty-title">Hole</h1>
+      <p class="hint">{text("title")}</p>
+      <div class="empty-actions">
+        <button type="button" class="k-btn primary" disabled={props.starting} onClick={props.onNewSandbox}>
+          {text("newSandbox")}
+        </button>
+        <button type="button" class="k-btn" onClick={props.onEditFavourites}>
+          {text("editFavourites") ?? text("moreAndEdit")}
+        </button>
+      </div>
+      {listed.length > 0 && (
+        <div class="empty-favourites">
+          <ul class="k-list">
+            {listed.map(row)}
+            {more && (
+              <li>
+                <button type="button" class="k-row" data-popup-anchor="" onClick={(e) => props.onMore(e.currentTarget)}>
+                  <span class="k-row-label">More…</span>
+                </button>
+              </li>
+            )}
+          </ul>
+          {text("hint") && <div class="k-popup-foot">{text("hint")}</div>}
+        </div>
+      )}
+      {text("capability") && <p class="notice">{text("capability")}</p>}
+    </div>
+  );
 }

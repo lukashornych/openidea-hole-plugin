@@ -6,6 +6,7 @@ import { useEffect, useState } from "preact/hooks";
 import { type Problem, validate } from "../favourites/form";
 import { type Favourite, type FavouriteScope, type Favourites, fromStored } from "../favourites/model";
 import { type SandboxConfig, agentSpec, defaultConfig } from "../protocol";
+import { Icon } from "../ui/icons";
 import { SandboxForm, useFormFacts } from "../ui/SandboxForm";
 import type { DialogProps } from "./page";
 
@@ -94,15 +95,22 @@ export function EditFavourites({ client, close }: DialogProps) {
     <div class="dialog-page">
       <div class="master-detail">
         <div class="master">
-          <div class="toolbar">
-            <button type="button" title="Add" onClick={() => add()}>
-              +
+          <div class="toolbar" role="toolbar">
+            <button type="button" class="k-ib" title="Add" aria-label="Add" onClick={() => add()}>
+              <Icon name="add" />
             </button>
-            <button type="button" title="Remove" disabled={!current} onClick={remove}>
-              −
+            <button type="button" class="k-ib" title="Remove" aria-label="Remove" disabled={!current} onClick={remove}>
+              <Icon name="remove" />
             </button>
-            <button type="button" title="Copy" disabled={!current} onClick={() => current && add(current)}>
-              Copy
+            <button
+              type="button"
+              class="k-ib"
+              title="Copy"
+              aria-label="Copy"
+              disabled={!current}
+              onClick={() => current && add(current)}
+            >
+              <Icon name="copy" />
             </button>
           </div>
           {(["project", "global"] as const).map((scope) => {
@@ -160,9 +168,6 @@ export function EditFavourites({ client, close }: DialogProps) {
       {error && <p class="error">{error}</p>}
       <div class="buttons">
         <span class="spacer" />
-        <button type="button" onClick={close}>
-          Cancel
-        </button>
         <button type="button" class="primary" disabled={invalid} onClick={() => void save()}>
           OK
         </button>

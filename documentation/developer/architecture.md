@@ -115,7 +115,7 @@ both test suites parse the fixtures in `tests/protocol/`, so the definitions can
 |---|---|---|
 | `probe` | — | `capability: { status: supported \| unsupported \| unavailable \| notFound, message, version }` |
 | `list` | `instanceId?` (validated before Hole runs, so it can never pass for an option) | `instances: InstanceInfo[]` |
-| `prepareStart` | `config: SandboxConfig`, `mode: agent \| debug`, `restart`, `tracking?: { policy: new \| resume (sessionId) \| continue (exitedSession, exitedResumeFailed, runningInstance) }`, `inheritedEnv?` (the names a PTY has) | `program`, `args`, `env` (`TERM`), `shellEnv` (the login-shell variables the PTY lacks), `instanceId`, `projectDirectory` (null when unknown), `pasteFolder`, `pasteOff`, `tracking: { agent, resumeId, hooked }` (null when untracked), `trackingOff` (why a start the user wants tracked is not) |
+| `prepareStart` | `config: SandboxConfig`, `mode: agent \| debug`, `restart`, `tracking?: { policy: new \| resume (sessionId) \| continue (exitedSession, exitedResumeFailed, runningInstance) }`, `inheritedEnv?` (the names a PTY has) | `program`, `args`, `env` (empty: the host sets `TERM`), `shellEnv` (the login-shell variables the PTY lacks), `instanceId`, `projectDirectory` (null when unknown), `pasteFolder`, `pasteOff`, `tracking: { agent, resumeId, hooked }` (null when untracked), `trackingOff` (why a start the user wants tracked is not) |
 | `sessionOffer` | `config`, `mode`, `open: { instanceId, resumeId }[]` (the running tracked tabs) | `state: off` (`reason`, `olderHole`) \| `consent` (`agent`, `question`, `reason`) \| `offer` (`agent`, `sessions`, `openElsewhere`); inside a task: probe, `resolve`, the agent's files |
 | `setConsent` | `agent`, `track` | — (`consent/<agent>`) |
 | `dismissOlderHole` / `recheckHole` | — | — / `supported`, `text` (the answer to *I have updated*) |
@@ -135,7 +135,7 @@ both test suites parse the fixtures in `tests/protocol/`, so the definitions can
 | `openDialog` | `dialog`, `state?` | — (the state is stored under `dialog/<id>`, then `host::reveal_view`) |
 | `dialogState` | `dialog` | `state` |
 | `startSandbox` | `config`, `mode`, `origin?` | — (posted to the tool windows as the event `startSandbox`) |
-| `startInPickedFolder` | `title`, `config`, `mode`, `origin?` | `path`: the code picks the folder, records it as recent and posts the start (the location popup closes while the chooser has the focus) |
+| `startInPickedFolder` | `title`, `config`, `mode`, `origin?` | `path`: the code picks the folder, records it as recent and posts the start (the location popup closes before the chooser opens) |
 | `projectRoot` | — | `projectRoot` (no git) |
 | `modify` | `operation: list \| listBlocked \| add \| remove`, `projectDirectory`, `instanceId`, `setting`, `values?` | `entries?`, `blocked?`, `failure?: { failure, message }` (inside a task) |
 | `networkFiles` | `projectDirectory`, `setting`, `agentSpec?` | both files (`path`, `exists`, `problem`, `notWritable`) and their canonical entries; the profile's merged entries (Hole 2.8.0+) |
@@ -151,7 +151,7 @@ both test suites parse the fixtures in `tests/protocol/`, so the definitions can
 | `pathStates` | `paths` (absolute; the first 200) | `states`: `file`, `directory` or null (missing, or the plugin may not look) |
 
 **Events** go from the code to the tool window: `{"hole": 1, "kind": "event", "type": "startSandbox" |
-"favouritesChanged" | "offerRestart", …}`. A dialog never talks to the tool window directly: it asks the code, which
+"favouritesChanged" | "offerRestart" | "showFavourites", …}`. A dialog never talks to the tool window directly: it asks the code, which
 posts the event. **A view message reaches the page of that view in every IDE window** (the host posts it without a
 window), so:
 
@@ -160,16 +160,29 @@ window), so:
   only that tool window starts the sandbox. A dialog opened by a command uses the token of the tool window used last
   (`pageState("active-window")`, saved on focus); a start without any token is taken by every tool window — the one
   case where two IDE windows could both start;
-- `favouritesChanged` is meant for every window; `offerRestart` names an instance only one window has.
+- `favouritesChanged` is meant for every window; `offerRestart` names an instance only one window has;
+- `showFavourites` (*Hole: Start Favourite…*) carries the token of the tool window used last, which opens its
+  favourites popup. A page loaded by the command itself (the tool window was never shown) misses the event: the
+  command also leaves `page/favourites-request` (`{ at }`), which a page reads once at start-up and takes when it is
+  younger than 10 s.
 
-**Dialogs** (`[[contributes.dialogs]]`): `new-sandbox`, `edit-favourites`, `network`, `libraries` (modal),
-`favourites` and `locations` (popups, centred). Each is its own page (`web-src/<id>.html` → `src/dialogs/entries/<id>.tsx` → `src/dialogs/<Component>.tsx`) with its own channel;
+**Dialogs** (`[[contributes.dialogs]]`): `new-sandbox`, `edit-favourites`, `network`, `libraries`, all modal. Each
+is its own page (`web-src/<id>.html` → `src/dialogs/entries/<id>.tsx` → `src/dialogs/<Component>.tsx`) with its own
+channel; the IDE draws the title bar (the manifest's `title`) and, on macOS, a Close button, so a page draws neither
+(its context — project, agent, instance — is a muted line);
 the code answers the view that asked (`lib.rs` passes the view to `post_view_message`). A dialog opens with the state
 the opener stored (`openDialog`), so the stateless code never has to remember it; the state is deleted when the dialog
 closes (the `closed` view event), because a config may hold agent arguments. `dialog/<id>` and `close-offer/<dialog>`
 are one key per dialog for every IDE window: the same dialog open in two windows at once shares them (an opening drops
-an offer an earlier opening left behind). The commands *Hole: New Sandbox…*
-and *Hole: Start Favourite…* bring the tool window to the front and open `new-sandbox` / `favourites`.
+an offer an earlier opening left behind). The command *Hole: New Sandbox…* brings the tool window to the front and
+opens `new-sandbox`; *Hole: Start Favourite…* brings it to the front and asks it for the favourites popup
+(`showFavourites`).
+
+**Popups** — the favourites popup (`+`, *More…*, *Hole: Start Favourite…*) and the location popup — are the tool
+window page's own (`ui/ListPopup.tsx`), not IDE popup dialogs: a plugin's `popup = true` dialog always opens centred in
+the IDE window at its manifest size, so it can neither sit under `+` nor fit its rows. `App.tsx` holds the one popup
+open; it closes on Escape, a press outside it and when the window loses the focus, and gives the focus back to the
+terminal.
 
 **Storage** (`store.rs`, the `storage` capability): `favourites/global`, `favourites/project/<FNV-1a hash of the
 project root>` (a key is at most 256 bytes), `recent-folders`, `dialog/<id>`, `close-offer/<dialog>`, `page/<key>`,
@@ -243,10 +256,11 @@ project with many large transcripts lists fewer sessions instead of crashing the
 | `session/panes.ts` | the panes (dragged with pointer events, `App.tsx` `press`, `ui/paneDrag.ts` `dropTargetAt`: an HTML drag can be picked up in the web view but is never dropped): a tree of splits (with their sizes) whose leaves hold tab ids; where a new tab opens, split, unsplit, moves by drag and drop, the neighbour shown after a close. `App.tsx` keeps one per tool window, syncs it with the manager's tabs on every render and draws it (called as a function, not as a component defined inside `App`, which would remount every render). A change of the tree's shape does create new pane elements: the terminals are attached again and the selected one gets the focus back; a `+` clicked decides only the next start (forgotten after a start without a tab, a tab selected by the user, or 10 minutes) |
 | `session/tracking.ts`, `ui/SessionPrompts.tsx` | the questions of a tracked start (`SessionChooser`: consent, session popup, the older-Hole notice; the popup opens at once for an agent whose last offer listed sessions), the popup's rows and relative times; drawn over the tool window in a root of their own |
 | `session/staged.ts`, `session/header.ts` | the pill changes waiting for a restart; what the header shows (`headerModel`) |
-| `App.tsx`, `ui/` | the tab strip (`TabButton`, `TabMenu`), the header, the empty state (`EmptyState`), the questions (`QuestionBox`, `Information`), the drop target of a dragged tab (`paneDrag.ts`); DOM only, decisions come from the modules above. `App.tsx` holds the tool window's state and layout |
+| `App.tsx`, `ui/` | the tab strip (`TabButton`, `TabMenu`), the header, the empty state (`EmptyState`), the questions (`QuestionBox`, `Information`), the list popups (`ListPopup`, `FavouritesPopup`, `LocationsPopup`), the drop target of a dragged tab (`paneDrag.ts`); DOM only, decisions come from the modules above. `App.tsx` holds the tool window's state, layout and open popup |
+| `ui/kit.css`, `ui/icons.tsx`, `ui/expui/` | the controls of every page after OpenIDEA's own (see [guidelines — page styles](guidelines.md#page-styles)); the toolbar icons (`Icon`) |
 | `favourites/` | favourites and their storage form, the empty-state lines, the location rows, the recent folders (`model.ts`); form validation (`form.ts`); starting a favourite (`start.ts`) |
 | `host/client.ts` | typed requests shared by the tool window and the dialogs |
-| `dialogs/` | the dialog pages: New Sandbox, Edit Favourites, the favourites popup, the location popup, Network, Libraries; `entries/` holds the one-line page entries (`<id>.tsx`, mounted with `page.tsx`), apart from the components |
+| `dialogs/` | the dialog pages: New Sandbox, Edit Favourites, Network, Libraries; `entries/` holds the one-line page entries (`<id>.tsx`, mounted with `page.tsx`), apart from the components |
 | `network/`, `libraries/` | the rows and texts of the Network and Libraries dialogs |
 
 **A tab's lifecycle** (`SessionManager`):

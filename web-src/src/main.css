@@ -14,7 +14,7 @@ body {
   font-size: var(--openidea-font-size, 13px);
 }
 
-button {
+:where(button) {
   font: inherit;
   color: inherit;
 }
@@ -25,6 +25,10 @@ button.link {
   padding: 0;
   color: var(--openidea-link);
   cursor: pointer;
+}
+
+button.link:not(:disabled):hover {
+  text-decoration: underline;
 }
 
 button.link:disabled {
@@ -42,34 +46,62 @@ button.link:disabled {
   height: 100%;
 }
 
-/* The tab strip leaves the corner the IDE draws its own buttons in. */
+/*
+ * The tab strip, as IntelliJ's tool window tabs (OpenIDEA src/ui/Tabs): 28px tabs with radius 6 in a 34px bar,
+ * the toolbar wash on hover; the selected tab of the focused pane gets the accent wash and frame, the one of
+ * another pane the neutral pair. It leaves the corner the IDE draws its own buttons in.
+ */
 .tabs {
   display: flex;
-  align-items: stretch;
+  align-items: center;
   gap: 2px;
-  min-height: max(28px, var(--openidea-corner-inset-height, 0px));
+  /* as tall as the corner the IDE leaves, so the tabs line up with its buttons there (34px, top 5px) */
+  min-height: max(34px, var(--openidea-corner-inset-height, 0px));
+  padding: 0 4px;
   border-bottom: 1px solid var(--openidea-border);
   overflow-x: auto;
+  scrollbar-width: none;
   flex: none;
+  box-sizing: border-box;
+}
+
+.tool-title {
+  flex: none;
+  padding: 0 10px 0 6px;
+  font-size: 13px;
+  color: var(--openidea-fg-strong);
+  white-space: nowrap;
+  user-select: none;
 }
 
 .tab {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 4px;
-  padding: 0 4px 0 8px;
+  gap: 6px;
+  height: 28px;
+  padding: 0 2px 0 8px;
   max-width: 320px;
-  cursor: pointer;
+  box-sizing: border-box;
+  border-radius: 6px;
+  color: var(--openidea-fg-strong);
+  cursor: default;
   white-space: nowrap;
-  border-bottom: 2px solid transparent;
+  transition: background var(--k-fast) var(--k-ease);
 }
 
 .tab:hover {
-  background: var(--openidea-bg-hover);
+  background: var(--k-wash);
 }
 
 .tab.selected {
-  border-bottom-color: var(--openidea-accent);
+  background: var(--openidea-bg-elevated);
+  box-shadow: inset 0 0 0 1px var(--k-edge);
+}
+
+.tab.selected.focused {
+  background: var(--k-tab-bg);
+  box-shadow: inset 0 0 0 1px var(--k-tab-edge);
 }
 
 .tab-title {
@@ -77,19 +109,13 @@ button.link:disabled {
   text-overflow: ellipsis;
 }
 
-.tab-close,
-.tab-action {
-  border: none;
-  background: none;
-  cursor: pointer;
-  color: var(--openidea-fg-muted);
-  padding: 0 6px;
+/* the close button shows on the selected tab and on hover, as in the IDE */
+.tab:not(.selected):not(:hover) .tab-close {
+  visibility: hidden;
 }
 
-.tab-close:hover,
-.tab-action:hover {
-  color: var(--openidea-fg);
-  background: var(--openidea-bg-hover);
+.tab-action {
+  margin-left: 2px;
 }
 
 .status-dot circle {
@@ -135,15 +161,19 @@ button.link:disabled {
 .header {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 2px 8px;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 8px 0 12px;
+  box-sizing: border-box;
   border-bottom: 1px solid var(--openidea-border);
   flex: none;
 }
 
 .header .status {
   display: flex;
+  align-items: center;
   gap: 8px;
+  margin-left: 6px;
   color: var(--openidea-fg-muted);
 }
 
@@ -154,61 +184,122 @@ button.link:disabled {
 .header .toolbar {
   margin-left: auto;
   display: flex;
-  gap: 4px;
+  align-items: center;
+  gap: 2px;
 }
 
+/* xterm.js fits the terminal into this element's content box, inside the padding */
 .terminal {
   flex: 1;
   min-height: 0;
-  padding: 2px 0 0 4px;
+  padding: 6px 4px 0 10px;
 }
 
+/* xterm.css paints its viewport black; the rows it does not fill around the canvas show it as a dark frame */
+.terminal .xterm,
+.terminal .xterm .xterm-viewport {
+  background-color: var(--openidea-bg);
+}
+
+/* The empty tool window: a title, the two actions, the favourites as a list like the popup's */
 .empty {
-  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 16px;
   padding-right: max(16px, var(--openidea-corner-inset-width, 0px));
 }
 
 .empty p {
-  margin: 0 0 6px;
+  margin: 0;
+}
+
+.empty-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--openidea-fg-strong);
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 4px 0;
+}
+
+.empty-favourites {
+  display: flex;
+  flex-direction: column;
+  width: min(420px, 100%);
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--openidea-border);
+  overflow: hidden;
+}
+
+.empty-favourites .k-list {
+  overflow: visible;
+}
+
+.empty-favourites button.k-row:not(:disabled):hover {
+  background: var(--k-wash);
+}
+
+.empty-favourites .k-row.disabled .k-row-label {
+  color: var(--openidea-fg-muted);
 }
 
 .empty .notice {
   color: var(--openidea-warning);
 }
 
+/* A question drawn over the page: the popup surface; the IDE blocks behind a modal layer but never dims it. */
 .overlay {
   position: fixed;
   inset: 0;
+  z-index: 25;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgb(0 0 0 / 30%);
+  padding: 8px;
 }
 
 .dialog {
+  box-sizing: border-box;
   max-width: 480px;
+  max-height: 100%;
+  overflow: auto;
   padding: 16px;
-  background: var(--openidea-bg-elevated);
-  border: 1px solid var(--openidea-border);
-  border-radius: 6px;
+  background: var(--k-popup-bg);
+  border: 1px solid var(--k-edge);
+  border-radius: 10px;
+  box-shadow: var(--k-shadow);
+  color: var(--openidea-fg-strong);
+}
+
+.dialog > p:first-child {
+  margin-top: 0;
+}
+
+.dialog > input:not([type="checkbox"], [type="radio"]) {
+  width: 100%;
 }
 
 .dialog .buttons {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-}
-
-.dialog button.primary {
-  background: var(--openidea-accent);
-  color: var(--openidea-fg-on-accent);
-  border: none;
-  border-radius: 4px;
-  padding: 4px 12px;
+  gap: 12px;
+  margin-top: 16px;
 }
 
 .header .project {
   font-weight: 600;
+  color: var(--openidea-fg-strong);
+  margin-right: 4px;
 }
 
 .skeleton {
@@ -219,21 +310,6 @@ button.link:disabled {
   background: var(--openidea-bg-hover);
 }
 
-.pill {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  padding: 0 6px;
-  border-radius: 8px;
-  border: 1px solid var(--openidea-border);
-  font-size: 0.9em;
-  background: none;
-}
-
-button.pill {
-  cursor: pointer;
-}
-
 .pill.warning b {
   color: var(--openidea-warning);
 }
@@ -242,7 +318,12 @@ button.pill {
   color: var(--openidea-danger);
 }
 
-.pill.debug {
+.pill.success b {
+  color: var(--openidea-success);
+}
+
+.pill.debug,
+.pill.debug b {
   color: var(--openidea-warning);
 }
 
@@ -250,60 +331,58 @@ button.pill {
   color: var(--openidea-warning);
 }
 
-.header .toolbar button {
-  border: 1px solid transparent;
-  background: none;
-  border-radius: 4px;
-  padding: 0 6px;
-  cursor: pointer;
-}
-
-.header .toolbar button:hover:not(:disabled) {
-  background: var(--openidea-bg-hover);
-}
-
-.header .toolbar button:disabled {
-  color: var(--openidea-fg-muted);
-  cursor: default;
-}
-
 .popup-anchor {
   position: relative;
 }
 
+/* Menus: the popup surface with radius 8, 24px rows with an inset selection */
 .menu {
   position: absolute;
   right: 0;
-  top: 100%;
-  z-index: 10;
+  top: calc(100% + 2px);
+  z-index: 30;
   display: flex;
   flex-direction: column;
   min-width: 260px;
-  padding: 4px 0;
-  background: var(--openidea-bg-elevated);
-  border: 1px solid var(--openidea-border);
-  border-radius: 6px;
+  padding: 4px 6px;
+  background: var(--k-popup-bg);
+  border: 1px solid var(--k-edge);
+  border-radius: 8px;
+  box-shadow: var(--k-shadow);
+}
+
+.menu:focus {
+  outline: none;
 }
 
 .menu-title {
-  padding: 4px 12px;
+  padding: 0 8px;
+  line-height: 24px;
+  font-size: 12px;
   color: var(--openidea-fg-muted);
 }
 
 .menu button {
-  text-align: left;
+  height: 24px;
+  padding: 0 8px;
   border: none;
+  border-radius: 4px;
   background: none;
-  padding: 4px 12px;
-  cursor: pointer;
+  color: var(--openidea-fg-strong);
+  text-align: left;
+  white-space: nowrap;
+  cursor: default;
 }
 
-.menu button:hover {
-  background: var(--openidea-bg-hover);
+.menu button:not(:disabled):hover,
+.menu button:focus-visible {
+  background: var(--openidea-bg-selected);
+  outline: none;
 }
 
 .dialog-title {
   font-weight: 600;
+  color: var(--openidea-fg-strong);
 }
 
 .hint {
@@ -312,10 +391,7 @@ button.pill {
 
 .instance-id {
   font-family: var(--openidea-font-mono, monospace);
-  background: var(--openidea-bg-input);
-  color: var(--openidea-fg);
-  border: 1px solid var(--openidea-border);
-  width: 8ch;
+  width: 12ch;
 }
 
 .dialog.wide {
@@ -323,42 +399,66 @@ button.pill {
   max-width: none;
 }
 
+/* The session popup: the list popup's rows inside a question box */
+.dialog.session {
+  padding: 0;
+  overflow: hidden;
+}
+
+.session-popup {
+  display: flex;
+  flex-direction: column;
+}
+
+.session-popup .dialog-title {
+  margin: 0;
+  padding: 0 14px;
+  line-height: 32px;
+}
+
 .session-popup .filter {
-  width: 100%;
   box-sizing: border-box;
-  margin-bottom: 6px;
-  background: var(--openidea-bg-input);
-  color: var(--openidea-fg);
-  border: 1px solid var(--openidea-border);
+  width: calc(100% - 20px);
+  margin: 0 10px 4px;
 }
 
 .popup-list {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 4px 6px;
   max-height: 50vh;
   overflow-y: auto;
 }
 
 .popup-list li {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 3px 6px;
+  height: 24px;
+  padding: 0 8px;
   border-radius: 4px;
+  color: var(--openidea-fg-strong);
   cursor: default;
 }
 
 .popup-list li.active {
-  background: var(--openidea-bg-hover);
+  background: var(--openidea-bg-selected);
 }
 
-.popup-list li.separator {
+.popup-list li.separator,
+.popup-list li.hint {
+  gap: 8px;
+  justify-content: flex-start;
+  font-size: 12px;
   color: var(--openidea-fg-muted);
-  border-top: 1px solid var(--openidea-border);
-  border-radius: 0;
-  margin-top: 3px;
-  font-size: 0.9em;
+}
+
+.popup-list li.separator::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--openidea-border);
 }
 
 .popup-list .row-title {
@@ -369,7 +469,16 @@ button.pill {
 
 .popup-list .row-details {
   flex: none;
+  font-size: 12px;
   color: var(--openidea-fg-muted);
+}
+
+.session-popup > .hint {
+  margin: 0;
+  padding: 0 14px;
+  line-height: 28px;
+  font-size: 12px;
+  border-top: 1px solid var(--openidea-border);
 }
 
 .banner {
@@ -377,10 +486,12 @@ button.pill {
   left: 0;
   right: 0;
   bottom: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 4px 8px;
+  min-height: 30px;
+  padding: 0 8px 0 12px;
   background: var(--openidea-bg-elevated);
   border-top: 1px solid var(--openidea-border);
 }
@@ -456,11 +567,6 @@ button.pill {
   min-height: 0;
 }
 
-/* the selected tab of the tool window, among the tabs the panes show */
-.tab.selected.focused .tab-title {
-  font-weight: 600;
-}
-
 .drop-zone {
   position: absolute;
   inset: 0;
@@ -501,23 +607,17 @@ button.pill {
 
 .tab-menu {
   position: fixed;
-  z-index: 10;
-  display: flex;
-  flex-direction: column;
-  padding: 4px 0;
-  background: var(--openidea-bg-elevated);
-  border: 1px solid var(--openidea-border);
-  border-radius: 4px;
+  right: auto;
+  top: auto;
+  min-width: 160px;
 }
 
-.tab-menu button {
-  border: none;
-  background: none;
-  color: var(--openidea-fg);
-  text-align: left;
-  padding: 3px 16px;
+.menu button:disabled {
+  color: var(--k-faint);
 }
 
-.tab-menu button:disabled {
-  color: var(--openidea-fg-muted);
+.popup-list .new-session {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }

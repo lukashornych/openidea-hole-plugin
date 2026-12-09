@@ -5,13 +5,14 @@ import type { Favourites } from "./favourites/model";
 import { startFavourite } from "./favourites/start";
 import type { IdeBridge } from "./host/channel";
 import { createRuntime } from "./host/runtime";
-import { type HoleCapability, agentSpec } from "./protocol";
+import { FAVOURITES_REQUEST, FAVOURITES_REQUEST_TTL_MS, type HoleCapability, agentSpec } from "./protocol";
 import { SessionManager, type TabView } from "./session/manager";
 import type { PluginClient } from "./host/client";
 import { tabTitle } from "./session/presentation";
 import { pasteName, pngBase64, typedPath } from "./terminal/imagePaste";
 import { XtermTerminals } from "./terminal/xtermTerminals";
 import { PageTrackingUi, SessionPrompts } from "./ui/SessionPrompts";
+import "./ui/kit.css";
 import "./main.css";
 
 const ide = window.openidea;
@@ -95,6 +96,8 @@ let capability: HoleCapability | undefined;
 let favourites: Favourites = { project: [], global: [] };
 /** A new object per offer, so the same instance offered again is a change. */
 let restartOffer: { instanceId: string } | undefined;
+/** A new object per *Hole: Start Favourite…*, so the same request again is a change. */
+let favouritesRequest: object | undefined;
 const root = document.getElementById("app")!;
 
 function draw(): void {
@@ -106,9 +109,10 @@ function draw(): void {
       capability={capability}
       favourites={favourites}
       onNewSandbox={() => void client.openDialog("new-sandbox", { origin })}
-      onFavourites={() => void client.openDialog("favourites", { origin })}
       onEditFavourites={() => void client.openDialog("edit-favourites", { origin })}
-      onFavourite={(favourite, mode) => void startFavourite(client, favourite, mode, origin).catch((e) => console.error(e))}
+      onFavourite={(favourite, mode) => startFavourite(client, favourite, mode, origin)}
+      locations={client}
+      favouritesRequest={favouritesRequest}
       onNetwork={(tab) => void client.openDialog("network", sandboxState(tab))}
       onLibraries={(tab) =>
         void client.openDialog("libraries", {
@@ -163,23 +167,45 @@ runtime.channel.onEvent((event) => {
   } else if (event.type === "offerRestart") {
     restartOffer = { instanceId: event.instanceId };
     draw();
+  } else if (event.type === "showFavourites" && (!event.origin || event.origin === origin)) {
+    showFavourites();
   }
 });
+
+/** *Hole: Start Favourite…* asked for the favourites popup; the request it left is done. */
+function showFavourites(): void {
+  favouritesRequest = {};
+  client.savePageState(FAVOURITES_REQUEST, null).catch(() => {});
+  draw();
+}
+
+/**
+ * A page loaded by the command itself (the tool window was never shown) missed its event: the request the command
+ * left, if recent, opens the popup.
+ */
+async function pendingFavourites(): Promise<void> {
+  const request = await client.pageState(FAVOURITES_REQUEST).catch(() => null);
+  const at = typeof request === "object" && request !== null ? (request as { at?: unknown }).at : undefined;
+  if (typeof at === "number" && Date.now() - at < FAVOURITES_REQUEST_TTL_MS) showFavourites();
+}
 /** Dialogs opened by a command (they know no tool window) start in the tool window used last. */
 function rememberActive(): void {
   client.savePageState("active-window", origin).catch(() => {});
 }
 
 // favourites saved in another IDE window reach this one when it is shown again
+// a request of *Hole: Start Favourite…* whose event went to a tool window that no longer takes it
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     void loadFavourites();
     rememberActive();
+    void pendingFavourites();
   }
 });
 window.addEventListener("focus", () => {
   void loadFavourites();
   rememberActive();
+  void pendingFavourites();
 });
 
 draw();
@@ -188,5 +214,6 @@ void probe().then(() => {
   rememberActive();
   // folders of sandboxes that ended while no page watched them (page reloaded, IDE killed)
   client.sweepFolders();
+  void pendingFavourites();
   return loadFavourites();
 });

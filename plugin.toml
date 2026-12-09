@@ -56,22 +56,6 @@ width = 980
 height = 700
 
 [[contributes.dialogs]]
-id = "favourites"
-title = "New Sandbox or Favourite"
-web = "web/favourites.html"
-width = 420
-height = 360
-popup = true
-
-[[contributes.dialogs]]
-id = "locations"
-title = "Start in"
-web = "web/locations.html"
-width = 520
-height = 420
-popup = true
-
-[[contributes.dialogs]]
 id = "network"
 title = "Network"
 web = "web/network.html"

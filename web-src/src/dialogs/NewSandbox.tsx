@@ -1,4 +1,4 @@
-/** The New Sandbox dialog: the form with default values, Save as Favourite…, Cancel, Start in Debug Shell, Start. */
+/** The New Sandbox dialog: the form with default values, Save as Favourite…, Start in Debug Shell, Start (the IDE draws Close). */
 import { useEffect, useState } from "preact/hooks";
 import { validate } from "../favourites/form";
 import { favouriteOf } from "../favourites/model";
@@ -51,9 +51,6 @@ export function NewSandbox({ client, close }: DialogProps) {
           Save as Favourite…
         </button>
         <span class="spacer" />
-        <button type="button" onClick={close}>
-          Cancel
-        </button>
         <button type="button" disabled={busy || problems.length > 0} onClick={() => void start("debug")}>
           Start in Debug Shell
         </button>

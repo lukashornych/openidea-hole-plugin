@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  parseEvent,
   type CheckoutReply,
   type InstanceInfo,
   type OpenFileReply,
@@ -138,5 +139,16 @@ describe("protocol", () => {
     expect(parseReply({ hole: 1, kind: "request", id: "1", type: "probe" })).toBeNull();
     expect(parseReply({ hole: 1, kind: "reply", id: "1", ok: false })).toBeNull();
     expect(parseReply("text")).toBeNull();
+  });
+
+  it("reads the showFavourites event of the fixture, with or without a token", () => {
+    expect(parseEvent(fixture("show-favourites-event.json"))).toEqual({
+      hole: 1,
+      kind: "event",
+      type: "showFavourites",
+      origin: "tw2",
+    });
+    expect(parseEvent({ hole: 1, kind: "event", type: "showFavourites", origin: null })).not.toBeNull();
+    expect(parseEvent({ hole: 1, kind: "event", type: "showFavourites", origin: 7 })).toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import { useState } from "preact/hooks";
 import type { Scope } from "../protocol";
 import { headerModel, pillTooltip } from "../session/header";
 import { type TabView, SessionManager } from "../session/manager";
+import { Icon, type IconName } from "./icons";
 
 export interface HeaderActions {
   restart(tab: TabView): void;
@@ -31,7 +32,11 @@ export function Header({ tab, now, actions }: { tab: TabView; now: number; actio
           {model.project || SessionManager.folderOf(tab)}
         </span>
       )}
-      {model.debug && <span class="pill debug">Debug Shell</span>}
+      {model.debug && (
+        <span class="k-chip pill debug">
+          <b>Debug Shell</b>
+        </span>
+      )}
       {model.metadata && (
         <>
           <Pill
@@ -45,7 +50,7 @@ export function Header({ tab, now, actions }: { tab: TabView; now: number; actio
           <Pill
             label="Docker"
             value={model.docker ? "ON" : "NO"}
-            tone="plain"
+            tone={model.docker ? "success" : "plain"}
             staged={model.dockerStaged}
             tooltip={dockerTip}
             onClick={model.dockerToggle ? () => actions.toggleDocker(tab) : undefined}
@@ -61,45 +66,38 @@ export function Header({ tab, now, actions }: { tab: TabView; now: number; actio
           </button>
         </span>
       )}
-      <span class="toolbar">
+      <span class="toolbar" role="toolbar">
         {model.apply && (
           <button type="button" title="Restart the sandbox with the staged changes" onClick={() => actions.restart(tab)}>
             Apply
           </button>
         )}
-        <button
-          type="button"
-          class="icon"
-          title="Sandbox Information"
-          aria-label="Sandbox Information"
-          onClick={() => actions.showInformation(tab)}
-        >
-          ⓘ
-        </button>
-        <button type="button" disabled={!model.restart} onClick={() => actions.restart(tab)}>
-          Restart
-        </button>
+        <ToolbarButton icon="info" label="Sandbox Information" onClick={() => actions.showInformation(tab)} />
+        <ToolbarButton icon="restart" label="Restart" disabled={!model.restart} onClick={() => actions.restart(tab)} />
         {actions.network && (
-          <button type="button" disabled={!model.network} onClick={() => actions.network?.(tab)}>
-            Network…
-          </button>
+          <ToolbarButton
+            icon="web"
+            label="Network…"
+            disabled={!model.network}
+            onClick={() => actions.network?.(tab)}
+          />
         )}
         {actions.libraries && (
-          <button type="button" disabled={!model.libraries} onClick={() => actions.libraries?.(tab)}>
-            Libraries…
-          </button>
+          <ToolbarButton
+            icon="library"
+            label="Libraries…"
+            disabled={!model.libraries}
+            onClick={() => actions.libraries?.(tab)}
+          />
         )}
         <span class="popup-anchor">
-          <button
-            type="button"
-            class="icon"
-            title="Settings Files"
-            aria-label="Settings Files"
+          <ToolbarButton
+            icon="settings"
+            label="Settings Files"
             disabled={!model.metadata}
+            expanded={settingsOpen}
             onClick={() => setSettingsOpen(!settingsOpen)}
-          >
-            ⚙
-          </button>
+          />
           {settingsOpen && model.metadata && (
             <div
               class="menu"
@@ -143,10 +141,33 @@ export function Header({ tab, now, actions }: { tab: TabView; now: number; actio
   );
 }
 
+/** An icon of the header's toolbar; its label is the tooltip and the accessible name. */
+function ToolbarButton(props: {
+  icon: IconName;
+  label: string;
+  disabled?: boolean;
+  expanded?: boolean;
+  onClick(): void;
+}) {
+  return (
+    <button
+      type="button"
+      class="k-ib"
+      title={props.label}
+      aria-label={props.label}
+      aria-expanded={props.expanded}
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
+      <Icon name={props.icon} />
+    </button>
+  );
+}
+
 function Pill(props: {
   label: string;
   value: string;
-  tone: "danger" | "warning" | "plain";
+  tone: "danger" | "warning" | "success" | "plain";
   staged: boolean;
   tooltip?: string;
   onClick?(): void;
@@ -158,11 +179,11 @@ function Pill(props: {
     </>
   );
   return props.onClick ? (
-    <button type="button" class={`pill ${props.tone}`} title={props.tooltip} onClick={props.onClick}>
+    <button type="button" class={`k-chip pill ${props.tone}`} title={props.tooltip} onClick={props.onClick}>
       {content}
     </button>
   ) : (
-    <span class={`pill ${props.tone}`} title={props.tooltip}>
+    <span class={`k-chip pill ${props.tone}`} title={props.tooltip}>
       {content}
     </span>
   );

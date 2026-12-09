@@ -22,20 +22,11 @@ pub const VIEW: &str = "hole";
 
 /// The plugin's dialogs (`[[contributes.dialogs]]` in `plugin.toml`): web pages talking to the code like
 /// the tool window does.
-pub const DIALOGS: [&str; 6] = [
-    "new-sandbox",
-    "edit-favourites",
-    "favourites",
-    "locations",
-    "network",
-    "libraries",
-];
+pub const DIALOGS: [&str; 4] = ["new-sandbox", "edit-favourites", "network", "libraries"];
 
-/// The commands (`[[contributes.commands]]`) and the dialog each opens.
-const COMMANDS: [(&str, &str); 2] = [
-    ("new-sandbox", "new-sandbox"),
-    ("start-favourite", "favourites"),
-];
+/// The page state *Hole: Start Favourite…* leaves for a tool window page that loads after its event
+/// (`FAVOURITES_REQUEST` in the page's `protocol.ts`).
+const FAVOURITES_REQUEST: &str = "favourites-request";
 
 fn is_page(view: &str) -> bool {
     view == VIEW || DIALOGS.contains(&view)
@@ -52,15 +43,37 @@ impl Plugin for HolePlugin {
         _ctx: &Invocation,
         _arg: Option<&str>,
     ) -> Result<Option<String>, Error> {
-        let Some((_, dialog)) = COMMANDS.iter().find(|(command, _)| *command == id) else {
-            return Err(Error::NotFound(format!("command {id}")));
-        };
-        // the tool window comes to the front, where the sandbox will start
-        let _ = host::reveal_view(VIEW);
-        store::set(&store::dialog_state(dialog), &serde_json::Value::Null)?;
-        host::reveal_view(dialog)?;
+        match id {
+            "new-sandbox" => {
+                // the tool window comes to the front, where the sandbox will start
+                let _ = host::reveal_view(VIEW);
+                store::set(&store::dialog_state(id), &serde_json::Value::Null)?;
+                host::reveal_view(id)?;
+            }
+            "start-favourite" => show_favourites()?,
+            _ => return Err(Error::NotFound(format!("command {id}"))),
+        }
         Ok(None)
     }
+}
+
+/// *Hole: Start Favourite…*: the favourites popup is the tool window page's own, so the page is asked to show
+/// it. The event reaches the page of every IDE window; the one used last (`active-window`) takes it. A page the
+/// command itself loads (the tool window was never shown) misses the event and reads the request it leaves.
+fn show_favourites() -> Result<(), Error> {
+    host::reveal_view(VIEW)?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    let key = store::page_state(FAVOURITES_REQUEST).expect("a valid page state key");
+    store::set(&key, &serde_json::json!({ "at": now }))?;
+    let origin = store::page_state("active-window")
+        .map(|key| store::get(&key))
+        .and_then(|value| value.as_str().map(str::to_owned));
+    host::post_view_message(
+        VIEW,
+        &protocol::event("showFavourites", &protocol::ShowFavourites { origin }),
+    )
 }
 
 impl Views for HolePlugin {
@@ -209,6 +222,30 @@ mod tests {
             .handle("network", closed(), &host.invocation())
             .unwrap();
         assert_eq!(host.view_messages().len(), before);
+    }
+
+    #[test]
+    fn start_favourite_asks_the_tool_window_used_last_for_its_popup() {
+        let host = MockHost::install().with_capabilities(&["storage"]);
+        let mut plugin = HolePlugin;
+        store::set("page/active-window", &serde_json::json!("tw2")).unwrap();
+        plugin
+            .run_command("start-favourite", &host.invocation(), None)
+            .unwrap();
+        let (view, event) = host.view_messages().pop().expect("an event");
+        assert_eq!(view, VIEW);
+        let event: serde_json::Value = serde_json::from_str(&event).unwrap();
+        assert_eq!(
+            (event["type"].as_str(), event["origin"].as_str()),
+            (Some("showFavourites"), Some("tw2"))
+        );
+        // for a page that loads after the event
+        assert!(
+            store::get("page/favourites-request")["at"]
+                .as_u64()
+                .unwrap()
+                > 0
+        );
     }
 
     #[test]

@@ -60,6 +60,28 @@ licence. Markup or CSS copied from OpenIDEA's own components keeps its licence a
   model and forward events.
 - The page uses only the `--openidea-*` CSS variables for colours and fonts, so it follows the IDE theme.
 
+### Page styles
+
+The pages look like OpenIDEA's own UI, which is IntelliJ's new UI ("Islands"): `web-src/src/ui/kit.css` carries
+OpenIDEA's metrics (`src/ui/*.module.css`, `DESIGN.md` at the SDK's tag) onto the variables a plugin frame gets.
+
+- Use the kit, not new one-off styles: `k-btn` (and `.buttons` / `.form` / `.toolbar > button`, which get it),
+  `button.primary` for the one default action, `k-ib` for an icon button, `k-chip`, `k-popup` with `k-list` /
+  `k-row` / `k-sect` / `k-sep` (through `ListPopup`), plain `input` / `select` (styled globally), `.table` inside a
+  `.table-panel` with its `.toolbar`.
+- Metrics follow OpenIDEA: 24 px rows, 28 px buttons and fields, 24 px icon buttons, 28 px tabs in a 34 px bar
+  (the height of the corner the IDE leaves, so its buttons line up); radius 4 (controls, rows), 6 (tabs, icon
+  buttons, chips), 10 (popups); text 12 or 13 px.
+- Colours: only `--openidea-*`, or a `--k-*` token of the kit. OpenIDEA keeps the hover wash, the control edge, the
+  tab colours and the popup surface internal; the kit derives them with `color-mix` (values for Islands Dark / Light
+  in its comments). When OpenIDEA exposes one of them, use it instead.
+- Icons: `Icon` from `ui/icons.tsx` — expui SVGs copied unmodified from OpenIDEA (`ui/expui/`, see `NOTICE`), or
+  one drawn there in their style when OpenIDEA has no monochrome one. Never a Unicode glyph or emoji as an icon. An
+  icon-only button has `aria-label` and `title`.
+- A dialog page draws no title and no Close or Cancel button: the IDE draws its title bar and its Close (a button on
+  macOS, × elsewhere). Its context goes into a `.context` line; its own buttons are only the actions (Start, OK).
+- Popups are the page's own (`ListPopup`): IDE popup dialogs open centred in the IDE window at a fixed size.
+
 ### Comments
 
 Doc comments and comments explain constraints and non-obvious reasons — a Hole contract, a platform quirk, why the

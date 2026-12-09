@@ -26,13 +26,21 @@ When a newer OpenIDEA changes one of them, update this document and the code tog
   `<iframe sandbox="allow-scripts">` with an opaque origin: no network, no cookies or storage, no IDE API, only the
   package's own files by relative URL (Vite `base: "./"`). `header = "none"` lets the page draw its own top bar
   (corner insets in `--openidea-corner-inset-width/-height`).
-- **No UI toolkit:** the IDE gives the frame only the theme — `data-theme` and `--openidea-*` CSS variables. Buttons,
-  inputs, tabs, popups and tables are the page's own.
+- **No UI toolkit:** the IDE gives the frame only the theme — `data-theme` and 20 `--openidea-*` colour variables
+  plus three font variables (`FRAME_THEME_TOKENS` in OpenIDEA's `src/features/plugins/views/frame.ts`); no
+  stylesheet, no components, no icons, no compact-mode flag, and not the bundled Inter font. Buttons, inputs, tabs,
+  popups and tables are the page's own; OpenIDEA's own controls (`src/ui`, `DESIGN.md`, Apache-2.0) use internal
+  tokens a frame does not get (hover wash, control edge, tab and popup colours), so the page derives them (see
+  [guidelines — page styles](guidelines.md#page-styles)).
 - **Messages:** `openidea.postMessage` / `onMessage` in the page, `ViewEvent::Message` / `host::post_view_message`
   in the code. The same channel carries the host's own protocols keyed by `op` (`pty-*`, `open-log-tab`, …).
 - **Dialogs** (`[[contributes.dialogs]]`, API 1.18) are web pages in a modal IDE dialog; `popup = true` (API 1.21)
   makes a lightweight popup **centred** in the window (not anchored to a widget) that closes on a click outside.
-  The code opens one with `host::reveal_view(id)`; it works from a web-view message (spike item 5).
+  The code opens one with `host::reveal_view(id)`; it works from a web-view message (spike item 5). The size is the
+  manifest's (then the user's); the page cannot resize, move or anchor it (`openidea.dialog` has only `close()`).
+  The `title` is required and not empty; a popup shows it as its header. **On macOS a dialog without footer buttons
+  gets a Close button from the host** (OpenIDEA's `Dialog`; plugin dialogs never have footer buttons), elsewhere the
+  title bar's ×; Escape closes everywhere. The plugin uses no popup dialog: its popups are the page's own.
 - **Dialogs stack:** a popup can be revealed from an open modal dialog and a dialog from an open popup; both stay
   open, and Escape closes the top one (item 11).
 - **Hiding the tool window keeps the page** and its PTYs; **moving it to another side reloads the page** and ends
@@ -151,7 +159,7 @@ disappearing from `hole list` — never from `pty-exit` alone.
 ## Not available
 
 - Non-modal plugin windows (Network and Libraries are modal dialogs).
-- Popups anchored to a widget (plugin popups open centred).
+- Popups anchored to a widget (plugin popups open centred, at a fixed size): the page draws its own.
 - Opening files outside the project in the IDE editor; deleting files through the `fs` API.
 - Tabs of a tool window created at run time (the page draws its own); split panes for plugin views.
 - HTML drag and drop in a plugin's web view: a `draggable` element can be picked up, but nothing in the page accepts

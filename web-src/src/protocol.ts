@@ -126,7 +126,14 @@ export type Request =
   | { type: "savePageState"; key: string; value: unknown };
 
 /** The plugin's dialogs (`[[contributes.dialogs]]`). */
-export type DialogId = "new-sandbox" | "edit-favourites" | "favourites" | "locations" | "network" | "libraries";
+export type DialogId = "new-sandbox" | "edit-favourites" | "network" | "libraries";
+
+/**
+ * The page state *Hole: Start Favourite…* leaves (`{ at }`, milliseconds since the epoch) for a tool window page
+ * that loads after its `showFavourites` event; older than the TTL it is stale.
+ */
+export const FAVOURITES_REQUEST = "favourites-request";
+export const FAVOURITES_REQUEST_TTL_MS = 10_000;
 
 export interface WorktreesReply {
   projectRoot: string | null;
@@ -142,7 +149,8 @@ export interface PreviewReply {
 export type PluginEvent =
   | { hole: 1; kind: "event"; type: "favouritesChanged" }
   | { hole: 1; kind: "event"; type: "startSandbox"; config: SandboxConfig; mode: StartMode; origin?: string | null }
-  | { hole: 1; kind: "event"; type: "offerRestart"; instanceId: string };
+  | { hole: 1; kind: "event"; type: "offerRestart"; instanceId: string }
+  | { hole: 1; kind: "event"; type: "showFavourites"; origin?: string | null };
 
 /** Narrows a message from the code to a plugin event; null for anything else. */
 export function parseEvent(value: unknown): PluginEvent | null {
@@ -151,6 +159,9 @@ export function parseEvent(value: unknown): PluginEvent | null {
   if (m.hole !== PROTOCOL_VERSION || m.kind !== "event") return null;
   if (m.type === "favouritesChanged") return m as PluginEvent;
   if (m.type === "offerRestart" && typeof m.instanceId === "string") return m as PluginEvent;
+  if (m.type === "showFavourites" && (m.origin === undefined || m.origin === null || typeof m.origin === "string")) {
+    return m as PluginEvent;
+  }
   if (m.type === "startSandbox" && typeof m.config === "object" && m.config !== null && (m.mode === "agent" || m.mode === "debug")) {
     return m as PluginEvent;
   }

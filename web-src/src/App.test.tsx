@@ -26,9 +26,29 @@ const services: AppServices = {
   copy: () => Promise.resolve(false),
 };
 
+/** A button by its text, or an icon button by its label. */
 function button(root: HTMLElement, text: string): HTMLButtonElement {
-  return [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(text))!;
+  return [...root.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent?.includes(text) || b.getAttribute("aria-label") === text,
+  )!;
 }
+
+/** A row of the open list popup by its label. */
+function popupRow(text: string): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>(".k-popup .k-row")].find(
+    (row) => row.querySelector(".k-row-label")?.textContent === text,
+  );
+}
+
+const locations = {
+  worktrees: () => Promise.resolve({ projectRoot: "/home/user/demo", worktrees: [] }),
+  recentFolders: () => Promise.resolve(["/home/user/scratch"]),
+  saveRecentFolders: vi.fn(() => Promise.resolve()),
+  isDirectory: () => Promise.resolve(true),
+  startSandbox: vi.fn(() => Promise.resolve(true)),
+  startInPickedFolder: vi.fn(() => Promise.resolve(undefined)),
+  notify: vi.fn(),
+};
 
 const review: Favourite = { name: "Review", scope: "global", config: { ...defaultConfig(), agent: "codex" }, projectPath: "" };
 
@@ -63,9 +83,9 @@ describe("App", () => {
       services,
       favourites: { project: [], global: [] },
       onNewSandbox: vi.fn(),
-      onFavourites: vi.fn(),
       onEditFavourites: vi.fn(),
-      onFavourite: vi.fn(),
+      onFavourite: vi.fn(() => Promise.resolve(true)),
+      locations,
     };
   });
 
@@ -76,6 +96,7 @@ describe("App", () => {
 
   it("shows the empty state with New Sandbox… and Edit Favourites…", () => {
     render(<App {...props} />, root);
+    expect(root.querySelector("h1")?.textContent).toBe("Hole");
     expect(root.textContent).toContain("No sandboxes are running");
     button(root, "New Sandbox…").click();
     expect(props.onNewSandbox).toHaveBeenCalled();
@@ -107,6 +128,7 @@ describe("App", () => {
   it("shows a tab with its title, tooltip and header, and + opens the favourites", async () => {
     await manager.start(defaultConfig(), "debug");
     render(<App {...props} />, root);
+    expect(root.querySelector(".tabs .tool-title")?.textContent).toBe("Hole");
     const tab = root.querySelector<HTMLElement>(".tab")!;
     expect(tab.textContent).toContain("claude · demo");
     expect(tab.title).toBe("Instance: r8tq2c\nProject: /home/user/demo");
@@ -114,8 +136,82 @@ describe("App", () => {
     // until Hole reports the instance
     expect(root.querySelector(".header .skeleton")).not.toBeNull();
     expect(button(root, "Restart").disabled).toBe(true);
-    root.querySelector<HTMLButtonElement>(".tab-action")!.click();
-    expect(props.onFavourites).toHaveBeenCalled();
+    act(() => root.querySelector<HTMLButtonElement>(".tab-action")!.click());
+    expect(popupRow("New Sandbox…")).toBeDefined();
+    expect(popupRow("Edit Favourites…")).toBeDefined();
+    // typing goes to the filter, not to the agent
+    expect(document.activeElement).toBe(document.querySelector(".k-popup input"));
+    // `+` again closes it
+    act(() => root.querySelector<HTMLButtonElement>(".tab-action")!.click());
+    expect(document.querySelector(".k-popup")).toBeNull();
+  });
+
+  it("chooses a favourite in the popup with the keyboard, in Debug Shell with Shift+Enter", async () => {
+    await manager.start(defaultConfig(), "agent");
+    render(<App {...props} favourites={{ project: [], global: [review] }} />, root);
+    act(() => root.querySelector<HTMLButtonElement>(".tab-action")!.click());
+    const popup = document.querySelector<HTMLElement>(".k-popup")!;
+    expect(popup.textContent).toContain("All projects");
+    expect(popup.textContent).toContain("Shift+click starts in Debug Shell");
+    // New Sandbox… is first, the favourite second
+    act(() => {
+      popup.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    });
+    act(() => {
+      popup.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true }));
+    });
+    expect(props.onFavourite).toHaveBeenCalledWith(review, "debug");
+    await act(() => new Promise((r) => setTimeout(r)));
+    expect(document.querySelector(".k-popup")).toBeNull();
+  });
+
+  it("filters the favourites and closes on Escape", async () => {
+    await manager.start(defaultConfig(), "agent");
+    render(<App {...props} favourites={{ project: [], global: [review, { ...review, name: "Docs" }] }} />, root);
+    act(() => root.querySelector<HTMLButtonElement>(".tab-action")!.click());
+    const filter = document.querySelector<HTMLInputElement>(".k-popup input")!;
+    act(() => {
+      filter.value = "doc";
+      filter.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(popupRow("Docs")).toBeDefined();
+    expect(popupRow("Review")).toBeUndefined();
+    expect(popupRow("New Sandbox…")).toBeUndefined();
+    act(() => {
+      filter.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(document.querySelector(".k-popup")).toBeNull();
+  });
+
+  it("asks where a favourite without a path starts, in the location popup", async () => {
+    const choose = { favourite: review, mode: "agent" as const, origin: "tw1" };
+    props.onFavourite = vi.fn(() => Promise.resolve(choose));
+    render(<App {...props} favourites={{ project: [], global: [review] }} />, root);
+    act(() => button(root, "Review").click());
+    await act(() => new Promise((r) => setTimeout(r)));
+    const popup = document.querySelector<HTMLElement>(".k-popup")!;
+    expect(popup.textContent).toContain("Start 'Review' in");
+    await vi.waitFor(() => expect(popupRow("Project root")).toBeDefined());
+    expect(popupRow("scratch")?.textContent).toContain("/home/user/scratch");
+    act(() => popupRow("Project root")!.click());
+    await act(() => new Promise((r) => setTimeout(r)));
+    expect(locations.startSandbox).toHaveBeenCalledWith({ ...review.config, projectPath: "." }, "agent", "tw1");
+    expect(document.querySelector(".k-popup")).toBeNull();
+  });
+
+  it("opens the favourites popup for Hole: Start Favourite… and More…", async () => {
+    const many = Array.from({ length: 7 }, (_, i) => ({ ...review, name: `Fav ${i}` }));
+    const { rerender } = { rerender: (request?: object) => render(<App {...props} favourites={{ project: [], global: many }} favouritesRequest={request} />, root) };
+    act(() => rerender());
+    expect(document.querySelector(".k-popup")).toBeNull();
+    act(() => rerender({}));
+    expect(popupRow("Fav 6")).toBeDefined();
+    act(() => {
+      document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    expect(document.querySelector(".k-popup")).toBeNull();
+    act(() => button(root, "More…").click());
+    expect(popupRow("Fav 6")).toBeDefined();
   });
 
   it("asks about the restart at every offer, also twice for one instance", async () => {
@@ -171,6 +267,8 @@ describe("App", () => {
     expect(root.querySelector(".split.row")).not.toBeNull();
     expect([...panes].map((p) => p.querySelectorAll(".tab").length)).toEqual([1, 1]);
     expect(root.querySelectorAll(".tab-action")).toHaveLength(2);
+    // the tool window's name only in the first pane
+    expect([...panes].map((p) => p.querySelector(".tool-title") !== null)).toEqual([true, false]);
     // the new pane elements get their terminals back, and the selected one the focus
     expect(new Set(attached)).toEqual(new Set(manager.views().map((t) => t.id)));
     expect(focused).toEqual([manager.selected()]);
@@ -226,7 +324,7 @@ describe("App", () => {
     drag(tabElements()[1], 10, 5);
     expect(manager.selected()).toBe(second);
     // the second tab took the first one's place
-    expect(root.querySelector(".tab.selected")?.parentElement?.firstElementChild).toBe(root.querySelector(".tab.selected"));
+    expect(root.querySelector(".tab.selected")?.parentElement?.querySelector(".tab")).toBe(root.querySelector(".tab.selected"));
     // onto the right edge of the pane's body: a split
     const body = root.querySelector<HTMLElement>(".pane-body")!;
     body.getBoundingClientRect = () => ({ left: 0, top: 30, width: 400, height: 200 }) as DOMRect;

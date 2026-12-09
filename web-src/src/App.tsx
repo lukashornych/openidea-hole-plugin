@@ -1,15 +1,20 @@
 /** The Hole tool window: the tab strip, the selected tab's header and terminal, or the empty state. */
 import { Fragment, type JSX } from "preact";
-import { useEffect, useMemo, useReducer, useState } from "preact/hooks";
+import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import type { Favourite, Favourites } from "./favourites/model";
+import type { LocationState } from "./favourites/start";
 import type { HoleCapability, Scope, SettingsFile, StartMode } from "./protocol";
 import { type SessionManager, type TabView, SessionManager as Manager } from "./session/manager";
 import { type Node, Panes, paneOf } from "./session/panes";
 import { restartQuestion } from "./session/presentation";
 import { changes } from "./session/staged";
 import { EmptyState } from "./ui/EmptyState";
+import { FavouritesPopup } from "./ui/FavouritesPopup";
 import { Header } from "./ui/Header";
+import { Icon } from "./ui/icons";
 import { Information } from "./ui/Information";
+import { type Anchor, anchorOf } from "./ui/ListPopup";
+import { type LocationServices, LocationsPopup } from "./ui/LocationsPopup";
 import { DRAG_THRESHOLD, type DropTarget, dropTargetAt } from "./ui/paneDrag";
 import { QuestionBox } from "./ui/QuestionBox";
 import { TabButton } from "./ui/TabButton";
@@ -40,10 +45,16 @@ export interface AppProps {
   favourites: Favourites;
   /** Opens the New Sandbox dialog. */
   onNewSandbox(): void;
-  /** Opens the favourites popup (`+`, More…). */
-  onFavourites(): void;
   onEditFavourites(): void;
-  onFavourite(favourite: Favourite, mode: StartMode): void;
+  /**
+   * Starts a favourite: true when asked for, false when the request failed, or the state of the location popup
+   * when the user has to choose where (see `startFavourite`).
+   */
+  onFavourite(favourite: Favourite, mode: StartMode): Promise<boolean | LocationState>;
+  /** What the location popup asks of the code. */
+  locations: LocationServices;
+  /** *Hole: Start Favourite…*: a new object opens the favourites popup, centred. */
+  favouritesRequest?: object;
   /** Opens the Network / Libraries dialog of a tab. */
   onNetwork?(tab: TabView): void;
   onLibraries?(tab: TabView): void;
@@ -51,6 +62,11 @@ export interface AppProps {
   restartOffer?: { instanceId: string };
   onRestartOfferShown?(): void;
 }
+
+/** The list popup the page shows: the favourites (`+`, More…) or the location popup of a favourite. */
+type Popup =
+  | { kind: "favourites"; anchor?: Anchor; pane?: string }
+  | { kind: "locations"; state: LocationState; anchor?: Anchor };
 
 /** A question drawn in the page (a blocking IDE prompt would hold up the poll of every sandbox). */
 interface Question {
@@ -95,6 +111,53 @@ export function App(props: AppProps) {
   // a tab that ended while it was dragged is no longer dragged (its node, and with it `dragend`, is gone)
   const dragging = dragged && tabs.some((tab) => tab.id === dragged) ? dragged : undefined;
   const [dropTarget, setDropTarget] = useState<DropTarget>();
+  const [popup, setPopup] = useState<Popup>();
+  /** One start at a time: a popup closes only after the round trip. */
+  const busy = useRef(false);
+
+  useEffect(() => {
+    if (props.favouritesRequest) setPopup({ kind: "favourites" });
+  }, [props.favouritesRequest]);
+
+  const closePopup = (blurred?: boolean) => {
+    setPopup(undefined);
+    // the keys go back to the agent, unless the user took the focus elsewhere
+    const shown = manager.selected();
+    if (shown && !blurred) terminals.focus(shown);
+  };
+  const startFavourite = (favourite: Favourite, mode: StartMode) => {
+    if (busy.current) return;
+    busy.current = true;
+    void props
+      .onFavourite(favourite, mode)
+      .then((result) => {
+        if (typeof result === "object") setPopup({ kind: "locations", state: result });
+        else if (result) closePopup();
+      })
+      .catch((e) => console.error(e))
+      .finally(() => {
+        busy.current = false;
+      });
+  };
+  const popupElement =
+    popup?.kind === "favourites" ? (
+      <FavouritesPopup
+        favourites={props.favourites}
+        anchor={popup.anchor}
+        onNewSandbox={() => {
+          closePopup();
+          props.onNewSandbox();
+        }}
+        onEditFavourites={() => {
+          closePopup();
+          props.onEditFavourites();
+        }}
+        onFavourite={startFavourite}
+        onClose={closePopup}
+      />
+    ) : popup?.kind === "locations" ? (
+      <LocationsPopup state={popup.state} services={props.locations} anchor={popup.anchor} onClose={closePopup} />
+    ) : null;
 
   // after the render that showed the tab's terminal; a changed layout re-creates the pane elements, which takes
   // the focus out of the terminal
@@ -110,7 +173,17 @@ export function App(props: AppProps) {
   }, [props.restartOffer]);
 
   if (!tabs.length) {
-    return <EmptyState {...props} starting={starting} />;
+    return (
+      <>
+        <EmptyState
+          {...props}
+          starting={starting}
+          onFavourite={startFavourite}
+          onMore={(element) => setPopup({ kind: "favourites", anchor: anchorOf(element) })}
+        />
+        {popupElement}
+      </>
+    );
   }
 
   function restart(tab: TabView) {
@@ -227,7 +300,7 @@ export function App(props: AppProps) {
 
   /** A split, or a pane: its tab strip with its own `+`, and the body of the tab it shows. */
   // called as a function, not a component: a component defined in here would remount every render
-  function paneTree(node: Node, corner: boolean): JSX.Element {
+  function paneTree(node: Node, corner: boolean, first: boolean): JSX.Element {
     if (node.kind === "split") {
       return (
         <div class={`split ${node.direction}`}>
@@ -263,7 +336,11 @@ export function App(props: AppProps) {
               )}
               <div class="split-child" style={{ flexGrow: node.sizes[i] }}>
                 {/* the IDE draws its buttons in the top right corner of the tool window */}
-                {paneTree(child, corner && (node.direction === "row" ? i === node.children.length - 1 : i === 0))}
+                {paneTree(
+                  child,
+                  corner && (node.direction === "row" ? i === node.children.length - 1 : i === 0),
+                  first && i === 0,
+                )}
               </div>
             </Fragment>
           ))}
@@ -276,6 +353,12 @@ export function App(props: AppProps) {
         class={`tabs${corner ? " corner" : ""}`}
         role="tablist"
       >
+        {/* the tool window's name, where the IDE's own tool windows show theirs */}
+        {first && (
+          <span class="tool-title" aria-hidden="true">
+            Hole
+          </span>
+        )}
         {pane.tabs.map((id, index) => {
           const tab = tabOf(id);
           if (!tab) return null;
@@ -300,15 +383,22 @@ export function App(props: AppProps) {
         })}
         <button
           type="button"
-          class="tab-action"
+          class="tab-action k-ib"
           disabled={starting}
           title="New Sandbox or Favourite"
-          onClick={() => {
+          aria-label="New Sandbox or Favourite"
+          aria-expanded={popup?.kind === "favourites" && popup.pane === pane.id}
+          data-popup-anchor=""
+          onClick={(e) => {
+            if (popup?.kind === "favourites" && popup.pane === pane.id) {
+              closePopup();
+              return;
+            }
             panes.startIn(pane.id);
-            props.onFavourites();
+            setPopup({ kind: "favourites", anchor: anchorOf(e.currentTarget), pane: pane.id });
           }}
         >
-          +
+          <Icon name="add" />
         </button>
       </div>
     );
@@ -357,7 +447,7 @@ export function App(props: AppProps) {
 
   return (
     <div class="window">
-      {paneTree(panes.root, true)}
+      {paneTree(panes.root, true, true)}
       {shownQuestion && (
         <QuestionBox>
           <p>{shownQuestion.text}</p>
@@ -412,6 +502,7 @@ export function App(props: AppProps) {
           onClose={() => setInformation(undefined)}
         />
       )}
+      {popupElement}
     </div>
   );
 }

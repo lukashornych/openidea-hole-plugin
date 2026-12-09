@@ -34,9 +34,10 @@ The plugin adds a bottom tool window named **Hole**, similar to the built-in Ter
 Each tab is a single running sandbox.
 
 > **OpenIDEA:** the tool window is the plugin's web page (`header = "none"`); the page draws the tab strip, the
-> header and the terminals itself. At most **8** sandboxes run per IDE window (the IDE's limit of terminals per plugin
-> and window); starting a 9th shows *At most 8 sandboxes can run in one window.* and starts nothing. Hiding the tool
-> window keeps the sandboxes; moving it to another side, reloading or updating the plugin, changing its permissions,
+> header and the terminals itself; the tab strip of the top-left pane starts with the tool window's name, *Hole*, as
+> the IDE's own tool windows show theirs. At most **8** sandboxes run per IDE window (the IDE's limit of terminals per
+> plugin and window); starting a 9th shows *At most 8 sandboxes can run in one window.* and starts nothing. Hiding the
+> tool window keeps the sandboxes; moving it to another side, reloading or updating the plugin, changing its permissions,
 > switching the window's project or reloading the page ends all of them (see [Known limitations](#known-limitations)).
 
 **Tab title** is `agent[:profile] · <agent title>`, where *agent title* is the terminal title the agent sets through the
@@ -60,8 +61,11 @@ it with:
   **Shift+click** (or Shift+Enter) starts it in debug shell mode; the popup shows this hint,
 - *Edit Favourites…* (below a separator when there are favourites).
 
-> **OpenIDEA:** the favourites popup is a plugin popup (a web dialog with `popup = true`): it opens centred in the IDE
-> window like Search Everywhere, not underneath `+`. Its content and keys are the same.
+> **OpenIDEA:** the popup is drawn by the tool window page (an IDE popup dialog cannot be placed under `+` and keeps
+> its manifest size). Its content and keys are the same, and it has a filter field on top: typing filters the
+> favourites by name and agent, and *New Sandbox…* and *Edit Favourites…* are hidden while it filters. The arrow
+> keys move the selection; Escape, a click outside it or switching to another window closes it, and `+` again too.
+> The focus then goes back to the terminal. In a short tool window the list scrolls.
 
 **Panes.** The tool window can be split into panes that show sandbox tabs side by side: *Split Right* / *Split Down* /
 *Unsplit* in the tab context menu (*Split* only for a pane with more than one tab), or dragging a tab to an edge of the
@@ -104,12 +108,18 @@ so it adds no height. When there are more favourites, a *More…* link opens the
 them, and an empty line replaces the hint. Without favourites only *New Sandbox…* and *Edit Favourites…* are shown.
 The empty state follows saved favourites at once.
 
+> **OpenIDEA:** the empty state is laid out as a page: the title *Hole*, *No sandboxes are running* in grey,
+> **New Sandbox…** (the default button) and **Edit Favourites…** as buttons, and the favourites in a list like the
+> favourites popup's (the *This project* / *All projects* separators, the agent in grey, *More…* as its last row,
+> the Shift hint below it). The limit of five stays.
+>
 > **OpenIDEA:** "at once" holds in the window where the favourites were saved. The Hole tool windows of other IDE
 > windows reload the favourites when they become visible or get the focus.
 >
 > Without favourites, when Hole cannot start, the reason is shown above *Edit Favourites…*. *Hole: New Sandbox…* and
 > *Hole: Start Favourite…* are commands of the IDE (Search Everywhere, Keymap); they bring the tool window to the
-> front and open the dialog or the favourites popup.
+> front and open the dialog or the favourites popup (centred in the tool window). With several IDE windows, the
+> favourites popup opens in the Hole tool window used last. *More…* opens the popup under the link.
 
 ### Starting a favourite
 
@@ -151,8 +161,9 @@ start page. Only the *External* section records folders (not the New Sandbox dia
 for the IDE, compared by their normalised absolute path, and stored in the plugin's storage on this machine (the paths
 are specific to the machine); the 11th falls off the end.
 
-> **OpenIDEA:** the popup is a plugin popup (`popup = true`), centred, not underneath `+` or in the middle of the tool
-> window. The recent folders are in the plugin's key-value storage instead of `options/hole.xml`.
+> **OpenIDEA:** the popup is drawn by the tool window page, centred in the tool window, titled *Start '<name>' in*
+> above a filter field; it closes like the favourites popup. *Open External Folder…* closes it before the folder
+> chooser opens. The recent folders are in the plugin's key-value storage instead of `options/hole.xml`.
 
 The mode is decided by the click on the favourite: a Shift+click starts the chosen location in Debug Shell (the popup
 shows *Debug Shell*), and Shift in the location popup is not read. A worktree starts at its top level, also when the
@@ -193,7 +204,7 @@ The **header** shows, in this order:
   with `-u` (`flags.unrestricted` of `hole list`); while the sandbox runs, clicking the pill **stages** unrestricted
   network toggled for the next restart (see *Staged changes* below; the favourite is not changed). The allow list
   itself is shown only in the *Network…* window,
-- whether the Docker-in-Docker sidecar is enabled (`ON` / `NO`); while the sandbox runs, clicking the pill stages
+- whether the Docker-in-Docker sidecar is enabled (`ON` in green / `NO`); while the sandbox runs, clicking the pill stages
   Docker-in-Docker toggled (see *Staged changes* below; the favourite it was started from is not changed),
 - a small toolbar at the right end with **Apply** (shown with its text, only while changes are staged and the sandbox
   runs or has exited; tooltip *Restart the sandbox with the staged changes*), **Sandbox Information** (an outlined
@@ -201,7 +212,10 @@ The **header** shows, in this order:
   **Libraries…** (both enabled only while the sandbox runs), and last a **Settings Files** gear (enabled once Hole
   has reported the instance).
 
-> **OpenIDEA:** `git` needs the optional `process:git` permission; without it the folder name is shown.
+> **OpenIDEA:** `git` needs the optional `process:git` permission; without it the folder name is shown. The toolbar
+> shows icons as the IntelliJ plugin does (an outlined *i*, a circular arrow, a globe, a library, a gear), each with
+> its name as the tooltip; only *Apply* shows its text. The Network and Docker pills are chips that show a hover
+> background while they can be clicked.
 
 A click on the **Settings Files** gear opens a small popup titled with the `hole list` labels (e.g. *Settings used:
 global(~/.hole/settings.json)+project*, overrides as `project(<path>)`, `none` without settings files) with two items,
@@ -261,8 +275,10 @@ for what a restart does.
 `Network · my-project · claude (k3x9a2)`. It closes when the sandbox restarts, stops or its tab closes. Three tabs:
 
 > **OpenIDEA:** a **modal** dialog instead of a non-modal window (plugins have no non-modal windows); so there is no
-> "one window per sandbox, brought to the front again". The dialog's title bar reads *Network*; the page heads its
-> content with the sandbox. It does not close by itself when the sandbox restarts, stops or its tab closes (the
+> "one window per sandbox, brought to the front again". The dialog's title bar reads *Network*; the page names the
+> sandbox in a grey line beside the tabs (`my-project · claude · k3x9a2`). The IDE draws the only Close (a button on
+> macOS, the title bar's × elsewhere). Each tab's actions are a bar above its table, which alone scrolls: **Add…**,
+> **Remove** and **Refresh** as icons with their names as tooltips; the Blocked tab keeps its text buttons there. It does not close by itself when the sandbox restarts, stops or its tab closes (the
 > plugin cannot close a dialog): its actions then fail with *The sandbox is not running or still starting*. The
 > restart offered on close is asked in the tool window, after the dialog has closed. The entries removed from the
 > settings files are remembered per instance in the plugin's storage.
@@ -365,8 +381,9 @@ sandbox, so every change applies on the next start). It closes when the sandbox 
 closes, but it **stays open when the sandbox exits with an error**, so a library can be fixed before it is started
 again.
 
-> **OpenIDEA:** a **modal** dialog instead of a non-modal window, like [Runtime network](#runtime-network). It
-> stays open when the sandbox restarts or its tab closes. The snapshot of the files is kept per instance in the
+> **OpenIDEA:** a **modal** dialog instead of a non-modal window, like [Runtime network](#runtime-network), with the
+> same layout: the title bar *Libraries*, the sandbox in a grey line, the actions (**Add…**, **Remove**, **Edit…**,
+> **Refresh**) as icons in a bar above the table. It stays open when the sandbox restarts or its tab closes. The snapshot of the files is kept per instance in the
 > plugin's storage.
 
 The table *Host path* | *Mount path* | *Access* (`read-only` / `read-write`) | *Source* lists:
@@ -724,7 +741,9 @@ Buttons:
 - **Start** – starts the sandbox in a new tab.
 
 > **OpenIDEA:** the three-button question is drawn inside the dialog (the IDE's own confirmation has OK and Cancel
-> only).
+> only). There is no page **Cancel**: the IDE gives every plugin dialog its own Close (a button on macOS, the title
+> bar's × elsewhere; Escape everywhere), so a second one would repeat it. The same holds for Edit Favourites, whose
+> **OK** saves and whose Close discards the changes.
 
 ### Edit Favourites dialog
 

@@ -2,6 +2,7 @@
 import { type ComponentType, render } from "preact";
 import { Channel, type IdeBridge } from "../host/channel";
 import { PluginClient } from "../host/client";
+import "../ui/kit.css";
 import "../main.css";
 import "./dialogs.css";
 

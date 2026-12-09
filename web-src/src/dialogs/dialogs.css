@@ -1,10 +1,10 @@
-/* The dialog pages: a form, a master–detail list, the popups. */
+/* The dialog pages under the IDE's title bar: a form, a master–detail list, lists with their actions. */
 .dialog-page {
   display: flex;
   flex-direction: column;
   height: 100%;
   box-sizing: border-box;
-  padding: 12px;
+  padding: 4px 16px 16px;
   gap: 8px;
 }
 
@@ -33,20 +33,6 @@
   align-items: center;
 }
 
-input,
-select {
-  font: inherit;
-  color: var(--openidea-fg);
-  background: var(--openidea-bg-input);
-  border: 1px solid var(--openidea-border);
-  border-radius: 4px;
-  padding: 3px 6px;
-}
-
-input.invalid {
-  border-color: var(--openidea-danger);
-}
-
 .error {
   margin: 0;
   color: var(--openidea-danger);
@@ -67,9 +53,15 @@ input.invalid {
 }
 
 fieldset {
-  border: 1px solid var(--openidea-border);
-  border-radius: 4px;
-  padding: 6px 8px;
+  border: none;
+  border-top: 1px solid var(--openidea-border);
+  margin: 6px 0 0;
+  padding: 6px 0 0;
+}
+
+legend {
+  padding: 0 8px 0 0;
+  color: var(--openidea-fg-muted);
 }
 
 fieldset.options {
@@ -89,33 +81,16 @@ fieldset.options {
 
 .buttons {
   display: flex;
-  gap: 8px;
+  gap: 12px;
   justify-content: flex-end;
 }
 
-.buttons .spacer {
+.buttons .spacer,
+.toolbar .spacer {
   flex: 1;
 }
 
-.buttons button,
-.toolbar button,
-.form button:not(.link) {
-  font: inherit;
-  border: 1px solid var(--openidea-border);
-  background: var(--openidea-bg-elevated);
-  border-radius: 4px;
-  padding: 3px 10px;
-  cursor: pointer;
-}
-
-button.primary {
-  background: var(--openidea-accent);
-  color: var(--openidea-fg-on-accent);
-  border-color: var(--openidea-accent);
-}
-
 button:disabled {
-  opacity: 0.5;
   cursor: default;
 }
 
@@ -134,6 +109,12 @@ button:disabled {
   padding-right: 8px;
 }
 
+.master > .toolbar {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+
 .detail {
   display: flex;
   flex-direction: column;
@@ -147,17 +128,23 @@ button:disabled {
 
 .list-row {
   display: block;
+  box-sizing: border-box;
   width: 100%;
+  min-height: 24px;
   text-align: left;
   border: none;
   background: none;
-  padding: 4px 8px;
+  padding: 3px 8px;
   border-radius: 4px;
-  cursor: pointer;
+  color: var(--openidea-fg-strong);
+  cursor: default;
 }
 
-.list-row:hover,
-.list-row:focus,
+.list-row:hover {
+  background: var(--k-wash);
+}
+
+.list-row:focus-visible,
 .list-row.selected {
   background: var(--openidea-bg-selected);
   outline: none;
@@ -167,68 +154,140 @@ button:disabled {
   color: var(--openidea-danger);
 }
 
-.popup {
-  padding: 6px;
+/* The context of a dialog (project, agent, instance) under the IDE's title bar */
+.context {
+  margin: 0;
+  font-size: 12px;
+  color: var(--openidea-fg-muted);
+  overflow-wrap: anywhere;
+}
+
+/* A list with its actions: the bar stays, only the table scrolls (IntelliJ's ToolbarDecorator) */
+.table-panel {
   display: flex;
   flex-direction: column;
-}
-
-.popup .search {
-  margin-bottom: 6px;
-}
-
-.list-row-wrap .list-row {
   flex: 1;
+  min-height: 0;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--openidea-border);
+  overflow: hidden;
+}
+
+.table-panel > .toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--openidea-border);
+}
+
+.table-panel > .toolbar .separator {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--openidea-border);
+}
+
+.table-panel > .toolbar button:not(.k-ib) {
+  margin: 0 2px;
+}
+
+.table-panel > .scroll {
+  padding: 0 4px 4px;
+}
+
+.table-panel .hint {
+  margin: 6px 4px 0;
 }
 
 .table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 
 .table th {
+  position: sticky;
+  top: 0;
+  height: 24px;
+  padding: 0 8px;
   text-align: left;
-  color: var(--openidea-fg-muted);
+  font-size: 12px;
   font-weight: normal;
+  color: var(--openidea-fg-muted);
+  background: var(--openidea-bg);
   border-bottom: 1px solid var(--openidea-border);
-  padding: 2px 6px;
 }
 
 .table td {
-  padding: 2px 6px;
+  height: 24px;
+  padding: 0 8px;
+  color: var(--openidea-fg-strong);
   overflow-wrap: anywhere;
+}
+
+.table td + td {
+  color: var(--openidea-fg-muted);
+}
+
+.table tbody tr:hover td {
+  background: var(--k-wash);
 }
 
 .table tr.selected td {
   background: var(--openidea-bg-selected);
 }
 
+.table tr td:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.table tr td:last-child {
+  border-radius: 0 4px 4px 0;
+}
+
 .table tbody tr {
   cursor: default;
 }
 
+/* Tabs: the tool window's tab pills */
 .tabs-row {
+  flex: none;
   display: flex;
-  gap: 4px;
-  border-bottom: 1px solid var(--openidea-border);
+  align-items: center;
+  gap: 2px;
 }
 
 .tabs-row button {
+  height: 28px;
+  padding: 0 10px;
   border: none;
+  border-radius: 6px;
   background: none;
-  padding: 4px 10px;
-  border-bottom: 2px solid transparent;
-  cursor: pointer;
+  color: var(--openidea-fg-strong);
+  cursor: default;
+  transition: background var(--k-fast) var(--k-ease);
+}
+
+.tabs-row button:hover {
+  background: var(--k-wash);
 }
 
 .tabs-row button.selected {
-  border-bottom-color: var(--openidea-accent);
+  background: var(--k-tab-bg);
+  box-shadow: inset 0 0 0 1px var(--k-tab-edge);
 }
 
-.toolbar {
-  display: flex;
-  gap: 6px;
-  margin-top: 6px;
+.tabs-row .count {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--openidea-fg-muted);
+}
+
+.tabs-row .context {
+  margin-left: auto;
 }
 
 .dialog.wide {

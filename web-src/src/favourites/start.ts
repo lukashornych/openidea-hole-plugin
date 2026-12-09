@@ -21,13 +21,16 @@ export function absolutePath(stored: string, projectRoot: string | null): string
   return stored === "." ? projectRoot : `${projectRoot}/${stored}`;
 }
 
-/** Starts a favourite; false when nothing was started or asked (the request did not get through). */
+/**
+ * Starts a favourite: true when the start was asked for, false when the request did not get through, or the state
+ * of the location popup when the user has to choose where it starts.
+ */
 export async function startFavourite(
-  client: PluginClient,
+  client: Pick<PluginClient, "projectRoot" | "isDirectory" | "startSandbox" | "notify">,
   favourite: Favourite,
   mode: StartMode,
   origin?: string,
-): Promise<boolean> {
+): Promise<boolean | LocationState> {
   const stored = favourite.projectPath.trim();
   if (stored) {
     // no git listing for a stored path
@@ -43,6 +46,5 @@ export async function startFavourite(
       `The project path '${stored}' of favourite '${favourite.name}' does not exist; choose where to start.`,
     );
   }
-  const state: LocationState = { favourite, mode, origin };
-  return client.openDialog("locations", state);
+  return { favourite, mode, origin };
 }

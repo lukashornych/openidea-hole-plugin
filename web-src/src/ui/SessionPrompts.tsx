@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Choice, SessionPopup, SessionRow, TrackingUi } from "../session/tracking";
+import { Icon } from "./icons";
 import { Overlay } from "./Overlay";
 
 export const OLDER_HOLE_NOTICE = "Agent session tracking needs Hole 2.8.0 or newer. Run `hole update`.";
@@ -155,7 +156,7 @@ function SessionList({ popup }: { popup: Popup }) {
     else if (rows?.[index - 1]) popup.answer({ kind: "resume", sessionId: rows[index - 1].id });
   };
   return (
-    <Overlay onEscape={() => popup.answer({ kind: "cancel" })} wide>
+    <Overlay onEscape={() => popup.answer({ kind: "cancel" })} wide variant="session">
       <div
         class="session-popup"
         onKeyDown={(e) => {
@@ -191,7 +192,10 @@ function SessionList({ popup }: { popup: Popup }) {
             onMouseEnter={() => setActive(0)}
             onClick={() => choose(0)}
           >
-            <span class="row-title">+ {NEW_SESSION}</span>
+            <span class="row-title new-session">
+              <Icon name="add" />
+              {NEW_SESSION}
+            </span>
           </li>
           <li class="separator">Sessions</li>
           {rows === undefined && <li class="hint">{LOADING}</li>}
@@ -239,8 +243,8 @@ function OlderHoleNotice({ ui, actions }: { ui: PageTrackingUi; actions: OlderHo
           </button>
         </>
       )}
-      <button type="button" class="tab-close" title="Close" aria-label="Close" onClick={() => ui.hideOlderHole()}>
-        ×
+      <button type="button" class="k-ib" title="Close" aria-label="Close" onClick={() => ui.hideOlderHole()}>
+        <Icon name="close" />
       </button>
     </div>
   );

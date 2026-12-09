@@ -523,6 +523,13 @@ pub fn event(kind: &str, payload: &impl Serialize) -> String {
     Value::Object(message).to_string()
 }
 
+/// The event of *Hole: Start Favourite…*: the tool window whose token is `origin` (the one used last) shows its
+/// favourites popup; without a token every tool window does.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ShowFavourites {
+    pub origin: Option<String>,
+}
+
 /// A reply without a payload.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Empty {}
@@ -601,6 +608,17 @@ mod tests {
 
     fn json(text: &str) -> Value {
         serde_json::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn the_show_favourites_event_matches_its_fixture() {
+        let event = event(
+            "showFavourites",
+            &ShowFavourites {
+                origin: Some("tw2".into()),
+            },
+        );
+        assert_eq!(json(&event), json(&fixture("show-favourites-event.json")));
     }
 
     #[test]

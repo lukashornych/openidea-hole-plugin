@@ -166,7 +166,11 @@ file (inside the project in an editor, outside in the system editor or as a copi
 the New Sandbox dialog (suggestions, *Browse…*, the settings links with Open and Create, the preview, the
 Docker-in-Docker hint *enabled by the settings* with Hole 2.8.0, validation, Start and Start in Debug Shell, Save as
 Favourite… with its three answers); Edit Favourites (add, copy, remove, *Stored in*, an empty project path); `+`
-and the commands *Hole: New Sandbox…* / *Hole: Start Favourite…*; a favourite with a stored path, a missing stored
+(the popup under it, filtering, the arrow keys, Escape, a click outside, `+` again, the focus back in the terminal,
+a short tool window scrolling the list) and the commands *Hole: New Sandbox…* / *Hole: Start Favourite…* (also with
+the tool window never shown since the IDE started, and with two IDE windows); the look in Islands Light, Islands Dark
+and a colour theme (tabs of a focused and an unfocused pane, hover on the header icons and the clickable pills, the
+dialogs with the IDE's one title and Close); a favourite with a stored path, a missing stored
 path (warning, then the location popup), the location popup (worktrees, *Open External Folder…*, a recent folder and
 its ×, filtering, Shift for Debug Shell); the empty state's favourites (five at most, *More…*) and their update after
 saving in another IDE window; two IDE windows with the Hole tool window open (a start from one window's dialog opens only there); the Network dialog

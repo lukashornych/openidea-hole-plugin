@@ -11,5 +11,11 @@ from the npm registry:
   License, Copyright (c) 2017-2019, The xterm.js authors; Copyright (c) 2014-2016, SourceLair Private Company;
   Copyright (c) 2012-2013, Christopher Jeffrey
 
-Markup and styles copied from OpenIDEA (https://github.com/l0ng-ai/openidea, Apache License 2.0) are
-listed here when they are added.
+From OpenIDEA (https://github.com/l0ng-ai/openidea, Apache License 2.0, Copyright 2026 OpenIDEA contributors):
+
+- web-src/src/ui/kit.css takes the metrics and states of OpenIDEA's controls (src/ui/*.module.css, DESIGN.md);
+- web-src/src/ui/expui/ holds icons of the IntelliJ Platform new UI ("expui") set as OpenIDEA vendors them,
+  unmodified, from intellij-community (https://github.com/JetBrains/intellij-community, Apache License 2.0,
+  Copyright 2000-2026 JetBrains s.r.o. and contributors).
+
+This plugin is not affiliated with, endorsed by or sponsored by JetBrains s.r.o. or the OpenIDEA project.
