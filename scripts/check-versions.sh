@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks that the pinned versions repeated in .hole/setup.d/*.sh (the image build cannot read
-# repository files) and rust-toolchain.toml equal scripts/versions.env. Run by the Dev workflow.
+# repository files), mise.toml and rust-toolchain.toml equal scripts/versions.env. Run by the Dev workflow.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,6 +22,12 @@ expect .hole/setup.d/002-node.sh NODE_VERSION "$NODE_VERSION"
 expect .hole/setup.d/002-node.sh PNPM_VERSION "$PNPM_VERSION"
 expect .hole/setup.d/003-openidea-plugin.sh OPENIDEA_TAG "$OPENIDEA_TAG"
 expect .hole/setup.d/004-cargo-cache.sh OPENIDEA_TAG "$OPENIDEA_TAG"
+
+mise_tool() { sed -n "s/^$1 = \"\(.*\)\"$/\1/p" "$repo/mise.toml" | head -1; }
+[ "$(mise_tool node)" = "$NODE_VERSION" ] || { echo "MISMATCH mise.toml: node=$(mise_tool node), scripts/versions.env says $NODE_VERSION"; failed=1; }
+[ "$(mise_tool '"npm:pnpm"')" = "$PNPM_VERSION" ] || { echo "MISMATCH mise.toml: npm:pnpm=$(mise_tool '"npm:pnpm"'), scripts/versions.env says $PNPM_VERSION"; failed=1; }
+openidea_plugin="$(sed -n 's|^"cargo:https://github.com/l0ng-ai/openidea" = { version = "tag:\([^"]*\)".*|\1|p' "$repo/mise.toml")"
+[ "$openidea_plugin" = "$OPENIDEA_TAG" ] || { echo "MISMATCH mise.toml: openidea-plugin tag=${openidea_plugin:-<missing>}, scripts/versions.env says $OPENIDEA_TAG"; failed=1; }
 
 channel="$(sed -n 's/^channel = "\(.*\)"/\1/p' "$repo/rust-toolchain.toml")"
 if [ "$channel" != "$RUST_VERSION" ]; then

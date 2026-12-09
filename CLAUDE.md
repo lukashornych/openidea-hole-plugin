@@ -64,7 +64,8 @@ pnpm -C web-src lint            # TypeScript type check
 scripts/build.sh                # page -> web/, component -> dist/plugin.wasm, then `openidea-plugin check .`
 scripts/package.sh 1.2.3        # build/lukashornych.hole-1.2.3.oiplugin
 scripts/generate-adr-index.sh   # ADR index (--check only verifies)
-scripts/check-versions.sh       # pinned versions in .hole/setup.d and rust-toolchain.toml = scripts/versions.env
+scripts/check-versions.sh       # pinned versions in .hole/setup.d, mise.toml and rust-toolchain.toml = scripts/versions.env
+scripts/dev-ide.sh              # host only: a separate debug OpenIDEA with this plugin linked (mise run ide)
 ```
 
 Run the Rust tests with a UTF-8 locale (`LC_ALL=C.UTF-8`). The plugin is tried out in OpenIDEA on the host, which the

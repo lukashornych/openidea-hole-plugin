@@ -19,9 +19,14 @@ The pinned versions live in `scripts/versions.env` (`RUST_VERSION`, `NODE_VERSIO
 - **Hole** 2.6.0 or newer and a container runtime — only for trying the plugin in OpenIDEA and for the opt-in
   real-binary test. The regular tests need neither.
 
-`scripts/bootstrap.sh` checks all of this on a host machine, adds what rustup, pnpm and cargo can add on their own
-(toolchain, target, `pnpm install` in `web-src/`, `openidea-plugin`) and says how to install the rest. It is
-idempotent and prints what it changed.
+With [mise](https://mise.jdx.dev), `mise install` in the repository installs Node.js, pnpm and `openidea-plugin`
+(built from the OpenIDEA repository at `OPENIDEA_TAG`, which takes a few minutes the first time) from `mise.toml` and
+Rust from `rust-toolchain.toml` (run `mise trust` once). `mise.toml` also has tasks for the commands below
+(`mise tasks` lists them); they only call `scripts/`, which CI and the sandbox image use without mise.
+
+`scripts/bootstrap.sh` (`mise run setup`) checks all of this on a host machine, adds what rustup, pnpm and cargo can
+add on their own (toolchain, target, `pnpm install` in `web-src/`, `openidea-plugin`) and says how to install the
+rest. It is idempotent and prints what it changed.
 
 ### Developing inside a Hole sandbox
 
@@ -39,8 +44,8 @@ The first start asks you to trust the project settings (libraries, setup hooks, 
 rebuilds the image at the next start.
 
 Inside the sandbox pnpm keeps its store in `.pnpm-store/` at the repository root (the repository is a separate
-mount), and `node_modules` holds Linux binaries: do not run `pnpm` on the host in the same checkout without deleting
-`web-src/node_modules` first.
+mount). `web-src/pnpm-workspace.yaml` makes pnpm install the native bindings (rolldown, lightningcss) for Linux and
+macOS on x64 and arm64, so the same `web-src/node_modules` builds in the sandbox and on the host.
 
 ## Commands
 
@@ -54,7 +59,8 @@ pnpm -C web-src lint            # TypeScript type check
 scripts/build.sh                # page -> web/, component -> dist/plugin.wasm, `openidea-plugin check .`
 scripts/package.sh 1.2.3        # build/lukashornych.hole-1.2.3.oiplugin (see build-and-release.md)
 scripts/generate-adr-index.sh   # regenerate the ADR index (--check only verifies it)
-scripts/check-versions.sh       # pinned versions repeated in .hole/setup.d and rust-toolchain.toml
+scripts/check-versions.sh       # pinned versions repeated in .hole/setup.d, mise.toml and rust-toolchain.toml
+scripts/dev-ide.sh              # host only: a separate debug OpenIDEA with this plugin linked (mise run ide)
 ```
 
 ## Tests
@@ -122,6 +128,29 @@ with a *Review Permissions…* button (a linked folder too). If Hole is not list
 again. After a rebuild, *Reload* picks up a changed
 manifest; when the version in `plugin.toml` did not change, toggle the plugin off and on to reload its page.
 `host::log` lines go to the IDE log (*Help › Show Log*), debug lines with `RUST_LOG=info,ide_plugin=trace`.
+
+### A separate development IDE
+
+To keep the plugin out of the OpenIDEA you work in (the counterpart of the IntelliJ plugin's `gradlew runIde`), run
+a debug build of OpenIDEA from source. A debug build takes its identifier from its checkout's path
+(`ai.l0ng.openidea.dev.w<hash>`), and its settings, plugins, logs and single-instance lock all follow that
+identifier, so it runs next to the installed IDE without sharing anything with it. The installed IDE cannot do this:
+the single-instance lock follows the identifier, not the `OPENIDEA_*_DIR` folders, so a second launch only focuses
+the running one.
+
+1. On the host, check out `v0.1.58` (`OPENIDEA_TAG`) in the `$OSS_PROJECT_PATH/openidea` sibling (it is read-only only
+   inside the sandbox). Install the Xcode Command Line Tools on macOS (`xcode-select --install`) and
+   [mise](https://mise.jdx.dev), then run `mise trust && mise install && mise run setup` in that checkout: its
+   `mise.toml` pins Rust, Node.js and pnpm (details in `docs/en/contribute/setup.mdx` there).
+2. `mise run ide` in this repository (or `scripts/dev-ide.sh`). It adds this folder to the `links.json` of the debug
+   IDE's plugins directory when it is not there yet, then runs `mise run dev` in the OpenIDEA checkout. The first
+   run is a full debug build (several minutes, about 9 GB in `target/`); later runs are incremental and reopen the
+   IDE's previous state. It warns when the checkout is not at `OPENIDEA_TAG`.
+3. Allow the plugin in the development IDE's *Settings › Plugins*, as above. Unlink it from the installed IDE with
+   `openidea-plugin unlink "$OSS_PROJECT_PATH/openidea-hole-plugin"` or by removing it from that IDE's `links.json`.
+
+The script only links and starts the IDE; build the plugin as usual (`scripts/build.sh`, in the sandbox or on the
+host) and use *Reload* in the development IDE.
 
 Things worth checking by hand after UI changes: light and dark theme; a sandbox start (*New Sandbox…*, `+`,
 Shift+click for a debug shell) — the tab title follows the agent's terminal title, the dot turns from amber to

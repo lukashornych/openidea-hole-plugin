@@ -33,7 +33,7 @@ the [Hole README](https://github.com/lukashornych/hole#readme).
 
 ```
 plugin.toml                    manifest: views, dialogs, commands, settings, capabilities with reasons
-Cargo.toml, rust-toolchain.toml
+Cargo.toml, rust-toolchain.toml, mise.toml
 crates/hole-core/              pure Rust, no SDK, native tests: model, Hole CLI clients and parsers, command
                                builder, version gate, Hole path rules, settings JSON edits, worktree parsing,
                                agent session readers
@@ -44,7 +44,7 @@ dist/plugin.wasm               built component (git-ignored)
 tests/fake-hole/hole           fake Hole CLI (POSIX sh, see development.md)
 tests/samples/                 JSON / JSONL samples: hole-list/, hole-modify/, agent-sessions/
 tests/protocol/                page ↔ code message fixtures, parsed by the Rust and the TypeScript tests
-scripts/                       bootstrap, build, package, version check, ADR index; versions.env
+scripts/                       bootstrap, build, package, version check, ADR index, dev IDE; versions.env
 documentation/developer/       this documentation
 documentation/adr/             architectural decision records (see .claude/rules/adr.md)
 documentation/analysis/        analyses — git-ignored working notes, never committed

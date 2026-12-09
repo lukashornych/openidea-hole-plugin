@@ -1,0 +1,48 @@
+# Host toolchain and task shortcuts for developers who use mise. The tasks only call scripts/: CI and the
+# Hole sandbox image do not use mise, so the scripts stay the implementation.
+# Versions: Rust comes from rust-toolchain.toml; node, pnpm and the openidea-plugin tag equal scripts/versions.env
+# (scripts/check-versions.sh compares them).
+
+[settings]
+idiomatic_version_file_enable_tools = ["rust"]
+
+[tools]
+node = "22.23.5"
+"npm:pnpm" = "11.28.12"
+"cargo:https://github.com/l0ng-ai/openidea" = { version = "tag:v0.1.58", crate = "ide-host", bin = "openidea-plugin" }
+
+[tasks.setup]
+description = "Prepare this checkout (toolchain checks, web-src dependencies, openidea-plugin)"
+run = "scripts/bootstrap.sh"
+
+[tasks.build]
+description = "Build the page and the component, then check the package"
+run = "scripts/build.sh"
+
+[tasks.test]
+description = "Run the Rust and the page tests"
+run = ["cargo test", "pnpm -C web-src test"]
+
+[tasks.lint]
+description = "Formatting, clippy and the TypeScript type check"
+run = [
+  "cargo fmt --all --check",
+  "cargo clippy --locked --all-targets -- -D warnings",
+  "pnpm -C web-src lint",
+]
+
+[tasks.package]
+description = "Package build/lukashornych.hole-<version>.oiplugin (argument: the version)"
+run = "scripts/package.sh"
+
+[tasks.check-versions]
+description = "Compare the pinned versions with scripts/versions.env"
+run = "scripts/check-versions.sh"
+
+[tasks.adr-index]
+description = "Regenerate the ADR index (--check only verifies it)"
+run = "scripts/generate-adr-index.sh"
+
+[tasks.ide]
+description = "Start a separate debug OpenIDEA from $OSS_PROJECT_PATH/openidea with this plugin linked"
+run = "scripts/dev-ide.sh"

@@ -1,0 +1,6 @@
+# node_modules is shared by the Hole sandbox (Linux) and the macOS or Linux host: install the native
+# bindings of both, so neither has to reinstall after the other.
+supportedArchitectures:
+  os: [current, linux, darwin]
+  cpu: [current, x64, arm64]
+  libc: [current, glibc]
