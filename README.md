@@ -1,10 +1,20 @@
 # Hole plugin for OpenIDEA
 
+![A Claude Code sandbox running in the Hole tool window](documentation/user/assets/sandbox-screen.png)
+
+<table>
+  <tr>
+    <td width="50%"><img src="documentation/user/assets/welcome-screen.png" alt="The Hole tool window with no sandbox running, listing favourites"></td>
+    <td width="50%"><img src="documentation/user/assets/favourites-screen.png" alt="The Edit Favourites dialog"></td>
+  </tr>
+  <tr>
+    <td align="center"><em>Start page with favourites</em></td>
+    <td align="center"><em>Sandbox options and favourites</em></td>
+  </tr>
+</table>
+
 Start, manage and switch between [Hole](https://github.com/lukashornych/hole) sandboxes directly from
 [OpenIDEA](https://github.com/l0ng-ai/openidea).
-
-> **Status: before its first release.** A [plugin for JetBrains IDEs](https://github.com/lukashornych/jetbrains-ide-hole-plugin)
-> with the same behaviour exists already; this one is its rewrite for OpenIDEA.
 
 ## What is it and why?
 
