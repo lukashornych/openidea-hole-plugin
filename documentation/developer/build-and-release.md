@@ -28,7 +28,7 @@ version), `dist/`, `web/`, `icons/`, `settings.schema.json` (the plugin's settin
 |----------|---------|--------------|
 | `.github/workflows/dev.yml` (*Dev*) | push to `dev`, pull requests targeting `dev` | ADR index check, `scripts/check-versions.sh`, then the pinned toolchain (`.github/actions/setup-toolchain`), `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `pnpm lint`, `test` and `build`, and `scripts/build.sh` with `openidea-plugin check`. A newer run for the same branch cancels the previous one. |
 | `.github/workflows/release.yml` (*Release*) | push to `main` | resolves the next version, runs the tests, builds and packs the plugin with that version (signed with the `OPENIDEA_SIGNING_KEY` secret, publisher id from the `OPENIDEA_PUBLISHER` variable; fails without the secret), drafts the GitHub release notes, packs them into the package as *What's New*, attaches the `.oiplugin` and its
-`.sha256` to the draft (the SHA-256 is also in the run's summary) and publishes it. Runs are queued, never cancelled. |
+`.sha256` to the draft (the SHA-256 is also in the run's summary) and publishes it. A second job then opens the release's pull request in the plugin registry (see *Marketplace* below). Runs are queued, never cancelled. |
 
 The setup action reads `scripts/versions.env`: Rust comes from `rust-toolchain.toml`, Node.js and pnpm from their
 setup actions, and `openidea-plugin` is the prebuilt Linux x64 binary attached to the OpenIDEA release at
@@ -60,7 +60,9 @@ once the package is attached. PRs are grouped by label: `feature` / `enhancement
 1. Make sure `dev` is green.
 2. Merge `dev` into `main` and push. The *Release* workflow does the rest; the `.oiplugin` appears in the release's
    assets.
-3. Users install it with *Settings › Plugins › Install Plugin from Package File…*.
+3. The workflow opens the release's pull request in the plugin registry (below); a registry maintainer merges it.
+   Users then install it from *Settings › Plugins › Marketplace*, or the `.oiplugin` with *Settings › Plugins ›
+   Install Plugin from Package File…*.
 
 Signing: `openidea-plugin keygen lukashornych.key` creates the publisher key (the file name is free; `<publisher>.key`
 is the convention) and prints its public key. Store the file's content as the `OPENIDEA_SIGNING_KEY` secret and keep
@@ -69,8 +71,19 @@ refuses to release without the secret, because an unsigned package cannot be lis
 would have to confirm the change of signer at the next update. A local `scripts/package.sh` without `--key` still
 builds an unsigned package, which installs from disk with a warning.
 
-Marketplace: the plugin is not listed yet. It would be listed through the community registry
-([l0ng-ai/openidea-plugins](https://github.com/l0ng-ai/openidea-plugins)): a pull request with the publisher
-(`publishers/lukashornych.toml`, the public key) and a `[[versions]]` entry per release in
-`plugins/lukashornych.hole.toml` (the release asset's URL and SHA-256). The registry pins that SHA-256, so an
-uploaded asset is never replaced.
+Marketplace: the plugin is listed in OpenIDEA's default marketplace through the community registry
+([l0ng-ai/openidea-plugins](https://github.com/l0ng-ai/openidea-plugins)). The publisher is registered in
+`publishers/lukashornych.toml` (the public key); each release needs a pull request adding a `[[versions]]` entry to
+`plugins/lukashornych.hole.toml` (the release asset's URL and SHA-256). The registry's index is merged into the
+IDE's within the hour; an IDE that already fetched it sees the new version after *Rescan Plugins* or its daily
+check. The registry pins that SHA-256, so an uploaded asset is never replaced.
+
+The *Release* workflow's `marketplace` job opens that pull request: it clones the registry's `main`, appends the
+`[[versions]]` table (earlier ones stay, so users of an older OpenIDEA keep the last version built for them), pushes
+the branch `update-lukashornych.hole-<version>` to the token owner's fork and opens the pull request from it, with
+a link to the release notes. The registry accepts a version only from an owner listed in the publisher file, so the
+`REGISTRY_PR_TOKEN` secret holds a token of that owner: a classic personal access token with the `public_repo` and `workflow`
+scopes (`workflow` because the pushed branch may carry upstream changes to the registry's own workflows, which
+the fork does not have yet). Without the secret the job fails and the version has to be added by hand; the release itself stays
+published. A re-run is safe: it does nothing when the version is already listed, replaces its branch and does not
+open a second pull request.

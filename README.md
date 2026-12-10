@@ -66,8 +66,14 @@ for the sandbox's network access.
 
 ## Installation
 
-Download the `.oiplugin` file of the latest [release](../../releases) and install it with *Settings › Plugins ›
-Install Plugin from Package File…*. OpenIDEA shows the capabilities the plugin asks for before it installs anything.
+**From the marketplace (recommended):** open *Settings › Plugins › Marketplace*, search for *Hole* and click
+*Install*. If the plugin is not listed yet, refresh the list with *Rescan Plugins* in the gear menu. Updates then
+arrive with OpenIDEA's daily plugin update check.
+
+**From a file:** download the `.oiplugin` file of the latest [release](../../releases) and install it with
+*Settings › Plugins › Install Plugin from Package File…*.
+
+Either way, OpenIDEA shows the capabilities the plugin asks for before it installs anything.
 
 ## Capabilities
 
