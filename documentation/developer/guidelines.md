@@ -22,8 +22,11 @@ plugin edits keeps its key order. Version, path and date matching is hand-writte
 the test temporary directories (no `tempfile`). The page depends on Preact and xterm.js (`@xterm/xterm` with the
 `fit` and `unicode11` addons): OpenIDEA gives plugin pages no terminal, and its own terminal is built on xterm.js
 too. The page is built from source in this repository
-(marketplace rule: no bundled minified code); third-party code bundled into the page is listed in `NOTICE` with its
-licence. Markup or CSS copied from OpenIDEA's own components keeps its licence and goes into `NOTICE` too.
+(marketplace rule: no bundled minified code); third-party code bundled into the page is listed in `NOTICE` together with
+the full text of its licence (copyright and permission notice) — a link or licence name is not enough, and
+`openidea-plugin pack` ships only `LICENSE`, `NOTICE`, `README.md` and similar fixed names, so the texts live in
+`NOTICE` itself. `scripts/build.sh` fails when a runtime dependency of `web-src/package.json` has no section there.
+Markup or CSS copied from OpenIDEA's own components keeps its licence and goes into `NOTICE` too.
 
 ## Design rules
 
