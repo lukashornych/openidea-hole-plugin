@@ -47,6 +47,13 @@ if grep -Eq '(src|href)="/' web/*.html; then
   echo "FAIL: a page in web/ loads files by absolute URL; build it with relative paths (Vite: base: \"./\")" >&2
   exit 1
 fi
+# MIT requires the full notice in every copy; `openidea-plugin pack` ships only fixed names such as NOTICE
+for dep in $(node -p 'Object.keys(require("./web-src/package.json").dependencies).join(" ")'); do
+  if ! grep -q " — $dep\( \|$\)" NOTICE; then
+    echo "FAIL: NOTICE lacks the licence text of the bundled dependency $dep" >&2
+    exit 1
+  fi
+done
 
 echo "building the component (hole-plugin -> dist/plugin.wasm)"
 rustup target list --installed | grep -qx wasm32-wasip2 || rustup target add wasm32-wasip2
