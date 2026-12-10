@@ -685,6 +685,57 @@ a token).
 > **OpenIDEA:** a click on a link in the web view cannot open a browser window itself (`window.open`, xterm.js's
 > default for OSC 8); the page asks the plugin code, which calls `host::open_url`.
 
+### Send a selection to the agent
+
+Selected lines of an editor go to the agent of a running sandbox as a reference with a note, without copying them by
+hand.
+
+1. Select text in a text editor and open *Show Context Actions* (`⌥↵` / `Alt+Enter`) or click the bulb. The list
+   contains **Hole: Send Selection to Sandbox…** whenever the selection is not empty, whether a sandbox runs or not.
+   In a read-only document the bulb does not show (the IDE's rule); `⌥↵` still lists the action.
+2. Choosing it opens the **Send to Agent** dialog (modal, centred) in the IDE window whose project holds the file
+   (the deepest open project), from its Hole tool window. For a file outside every open project, the window whose
+   Hole tool window was used last takes it (as for *Hole: Start Favourite…*):
+   - **Reference** (read-only): `<path>:<first>-<last>`, or `<path>:<line>` for one line; lines are 1-based, a
+     selection that ends at the start of a line leaves that line out. The path is relative to the chosen sandbox's
+     project directory when the file is inside it, else absolute.
+   - **Sandbox**: the running agent tabs of that tool window (mode *agent*, state *running*; Debug Shells and starting,
+     stopping or exited tabs do not count), shown as `<agent> · <terminal title> · <instance ID> — <folder>` (the title
+     once the agent set one); preselected is the tool window's selected tab when it is one of them, else the first.
+     **When none runs**, the dialog says *No agent is running in the Hole tool window. Start one to send a note.*,
+     the note cannot be typed and *Send* is disabled. The list is the one of the moment the dialog opened.
+   - **Note**: a text area with the focus, at most 8,192 characters (UTF-16 code units); it may be empty, then only
+     the reference is sent.
+   - **Send** (`⌘↵` / `Ctrl+Enter`); `Escape` or the IDE's Close cancels.
+3. *Send* types into the chosen tab, as one bracketed paste, and presses Enter:
+   ```
+   <reference>
+   <note>
+   ```
+   Line breaks are sent as LF; control characters other than LF and TAB are removed from the note and the path. The
+   dialog closes and the tool window comes to the front with that tab selected.
+4. Nothing is typed, and a warning notification *Note not sent* says why, when (the dialog has closed, so the note is
+   lost)
+   - the tab ended or restarted meanwhile (another instance ID): *The sandbox <id> is no longer running.*
+   - the program in the tab has not asked for bracketed paste (the agent is still starting, or the tab is not at an
+     agent's input): *The agent in <id> is not ready for input.*
+
+   When the plugin does not confirm the send within 10 s, the dialog stays open and a warning *Note not confirmed*
+   asks to check the sandbox before sending again (a late answer may still deliver it). A file path longer than
+   4,096 bytes is refused.
+
+Text already typed in the agent's input goes out together with the note. Claude Code queues a message sent while it
+works; Codex takes it as steering. A file outside the project directory is referenced by its host path, which means
+something inside the sandbox only when a library mounts it at the same path.
+
+> **OpenIDEA:** a new section (the IntelliJ plugin has no such action). The action is a code action without a kind,
+> offered by the plugin for every language. A picked action is resolved without an IDE window, where the plugin
+> cannot open a dialog, so the code posts an event to the tool window, which opens the dialog in its own window. The
+> code knows no sandboxes, and an editor's provider call must answer within 50 ms, so the action is offered for every
+> selection and the tool window decides in the dialog. When no Hole tool window has been opened since the IDE started,
+> no page takes the event and picking the action does nothing (no sandbox can run then either). The diff viewer
+> offers no plugin actions, so the action is not available there.
+
 ### Opening files
 
 A file inside the IDE project (a project settings file, a linked path) opens in an IDE editor tab. A file outside it
@@ -971,3 +1022,13 @@ before it. The plugin never writes Ctrl-C (`0x03`) to the terminal.
    plugin cannot be undone in the IDE.
 9. **Favourites stay on this machine** (not shared through version control, not roamed); moving or renaming a
    project folder leaves its project favourites behind.
+10. **Send Selection to Sandbox** is not offered in the diff viewer, and in a read-only document only through
+    `⌥↵` / `Alt+Enter` (no bulb). It is listed for every selection, also without a running sandbox; it does nothing
+    when the Hole tool window of the file's IDE window has not been opened since the IDE started. For a file outside
+    every open project it goes to the window whose Hole tool window was used last, and does nothing when that window
+    has been closed since, until another window's Hole tool window is clicked (as for *Hole: Start Favourite…*). A
+    note whose tab ended before it arrived is lost; text already typed in the agent's
+    input goes out with it. While the plugin code is busy with a long call (a `hole list`, a start being prepared)
+    the action may be missing from the list for a moment: the IDE drops a provider answer later than 50 ms. In a
+    document with embedded languages, a selection that starts inside an embedded fragment is cut to that fragment by
+    the IDE, so the reference may cover fewer lines.

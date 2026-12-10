@@ -11,6 +11,7 @@ import type {
   NetworkFiles,
   NetworkSetting,
   Level,
+  NoteReference,
   PreviewReply,
   SandboxConfig,
   Scope,
@@ -285,6 +286,20 @@ export class PluginClient {
 
   async savePageState(key: string, value: unknown): Promise<void> {
     await this.channel.request({ type: "savePageState", key, value });
+  }
+
+  /** Sends a note to the tab of `instanceId` in the tool window `origin`; false (after telling the user) when it did not get through. */
+  async sendNote(origin: string, instanceId: string, reference: NoteReference, note: string): Promise<boolean> {
+    try {
+      const reply = await this.channel.request({ type: "sendNote", origin, instanceId, reference, note });
+      if (reply.ok) return true;
+      this.notify("error", "Note not sent", reply.error);
+    } catch (e) {
+      console.error(e);
+      // a late answer may still deliver it: the user should look before sending again
+      this.notify("warning", "Note not confirmed", "The plugin did not answer in time; check the sandbox before sending again.");
+    }
+    return false;
   }
 
   async copy(text: string): Promise<boolean> {

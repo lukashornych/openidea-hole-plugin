@@ -298,3 +298,17 @@ button:disabled {
   display: flex;
   flex-direction: column;
 }
+
+/* Send to Agent: the note takes the height the fields above leave, so nothing scrolls */
+.note-form {
+  flex: 1;
+  min-height: 0;
+}
+.note-form label.note {
+  flex: 1;
+  min-height: 0;
+}
+.note-form textarea {
+  flex: 1;
+  min-height: 48px;
+}

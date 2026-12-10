@@ -127,3 +127,90 @@ describe("the Network dialog", () => {
     expect(client.savePageState).toHaveBeenCalledWith("network/r8tq2c", ["b.example.com:80,443"]);
   });
 });
+
+describe("the Send to Agent dialog", () => {
+  const reference = { file: "/work/app/src/main.rs", firstLine: 12, lastLine: 18 };
+  const state = {
+    origin: "tw1",
+    reference,
+    targets: [
+      { instanceId: "aaaaaa", label: "claude · aaaaaa — app", projectDirectory: "/work/app" },
+      { instanceId: "bbbbbb", label: "codex · bbbbbb — lib", projectDirectory: "/work/lib" },
+    ],
+    selected: "bbbbbb",
+  };
+
+  async function open(sendNote = vi.fn(() => Promise.resolve(true)), dialogState: unknown = state) {
+    const { SendNoteDialog } = await import("./SendNoteDialog");
+    const { act } = await import("preact/test-utils");
+    const client = fakeClient({ dialogState: () => Promise.resolve(dialogState), sendNote } as unknown as Partial<PluginClient>);
+    const close = vi.fn();
+    const root = document.createElement("div");
+    document.body.append(root);
+    act(() => render(<SendNoteDialog client={client} close={close} />, root));
+    await act(() => new Promise((r) => setTimeout(r)));
+    return { root, close, sendNote, act };
+  }
+
+  it("shows the reference for the preselected sandbox and sends on Ctrl+Enter", async () => {
+    const { root, close, sendNote, act } = await open();
+    const select = root.querySelector("select")!;
+    expect(select.value).toBe("bbbbbb");
+    expect(root.querySelector<HTMLInputElement>("input[readonly]")!.value).toBe("/work/app/src/main.rs:12-18");
+    act(() => {
+      select.value = "aaaaaa";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(root.querySelector<HTMLInputElement>("input[readonly]")!.value).toBe("src/main.rs:12-18");
+    const textarea = root.querySelector("textarea")!;
+    expect(textarea.maxLength).toBe(8192);
+    act(() => {
+      textarea.value = "Why?";
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(document.activeElement).toBe(textarea);
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, repeat: true, bubbles: true }));
+      await new Promise((r) => setTimeout(r));
+    });
+    expect(sendNote).toHaveBeenCalledTimes(1);
+    expect(sendNote).toHaveBeenCalledWith("tw1", "aaaaaa", reference, "Why?");
+    expect(close).toHaveBeenCalled();
+  });
+
+  it("sends an empty note and stays open when the send failed", async () => {
+    const { root, close, sendNote, act } = await open(vi.fn(() => Promise.resolve(false)));
+    expect([...root.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Send"]);
+    const send = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Send")!;
+    await act(async () => {
+      send.click();
+      await new Promise((r) => setTimeout(r));
+    });
+    expect(sendNote).toHaveBeenCalledWith("tw1", "bbbbbb", reference, "");
+    expect(close).not.toHaveBeenCalled();
+    await act(async () => {
+      send.click();
+      await new Promise((r) => setTimeout(r));
+    });
+    expect(sendNote).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends nothing when no agent runs", async () => {
+    const { root, sendNote } = await open(undefined, { ...state, targets: [], selected: "" });
+    expect(root.textContent).toContain("No agent is running");
+    expect(root.querySelector("select")).toBeNull();
+    expect(root.querySelector("textarea")!.disabled).toBe(true);
+    expect(root.querySelector<HTMLInputElement>("input[readonly]")!.value).toBe("/work/app/src/main.rs:12-18");
+    const send = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Send")!;
+    expect(send.disabled).toBe(true);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true }));
+    expect(sendNote).not.toHaveBeenCalled();
+  });
+
+  it("says when its state is gone", async () => {
+    const { root } = await open(undefined, null);
+    expect(root.textContent).toContain("no longer available");
+  });
+});

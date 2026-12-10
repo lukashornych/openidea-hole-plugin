@@ -12,6 +12,7 @@ pub mod git;
 pub mod hole;
 mod json;
 pub mod model;
+pub mod note;
 pub mod paths;
 
 #[cfg(all(any(test, feature = "testing"), not(target_arch = "wasm32")))]

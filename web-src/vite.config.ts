@@ -17,7 +17,7 @@ export default defineConfig({
     // the tool window and one page per dialog (`[[contributes.dialogs]]`)
     rollupOptions: {
       input: Object.fromEntries(
-        ["index", "new-sandbox", "edit-favourites", "network", "libraries"].map((page) => [
+        ["index", "new-sandbox", "edit-favourites", "network", "libraries", "send-note"].map((page) => [
           page,
           path.resolve(import.meta.dirname, `${page}.html`),
         ]),

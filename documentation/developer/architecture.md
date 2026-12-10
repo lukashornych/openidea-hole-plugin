@@ -64,9 +64,10 @@ SDK included, and `#[serde(flatten)]` in the protocol), so it is not enabled.
 
 | Module | What |
 |---|---|
-| `lib.rs` | the `Plugin` and `Views` exports: a page message is routed and the reply posted with `host::post_view_message` |
+| `lib.rs` | the `Plugin`, `Views` and `Providers` exports: a page message is routed and the reply posted with `host::post_view_message` |
+| `notes` | the intention *Hole: Send Selection to Sandbox…* (`Providers::code_actions` / `resolve_code_action`, below) |
 | `protocol` | the message types (below) |
-| `router` | `handle_message(runner, text)`: parses a request, runs `hole-core`, builds the reply; generic over `CliRunner`, so its tests run against the fake `hole`. `mod.rs` is the dispatch table (one arm per request, no logic: each handler makes its own runner, so it is made where the budget needs it); the handlers live by area in `start.rs` (probe, list, start, the form's facts, `notify`), `tracking.rs` (session offer, consent, per-instance folders), `settings.rs` (settings files, `modify`, the Network and Libraries edits), `dialogs.rs` (dialog state, posted starts, favourites, recent folders, page state) and `terminal.rs` (opening paths, path states, clipboard, pasted images) |
+| `router` | `handle_message(runner, text)`: parses a request, runs `hole-core`, builds the reply; generic over `CliRunner`, so its tests run against the fake `hole`. `mod.rs` is the dispatch table (one arm per request, no logic: each handler makes its own runner, so it is made where the budget needs it); the handlers live by area in `start.rs` (probe, list, start, the form's facts, `notify`), `tracking.rs` (session offer, consent, per-instance folders), `settings.rs` (settings files, `modify`, the Network and Libraries edits), `dialogs.rs` (dialog state, posted starts, favourites, recent folders, page state), `notes.rs` (`sendNote`) and `terminal.rs` (opening paths, path states, clipboard, pasted images) |
 | `host_runner` | `HostCliRunner`: `CliRunner` on the host's process API |
 | `files` | opening a file: the IDE editor, the system editor, or its path on the clipboard |
 | `hostfs` | files through the host: the project, else the `fs.read` grants; what may not be read is unknown |
@@ -150,9 +151,10 @@ both test suites parse the fixtures in `tests/protocol/`, so the definitions can
 | `cleanupFolders` | `instanceId`, `agent?` | `lastSession` (with `agent`: the hook's last event, read first), then `rm -rf` of the instance's paste and session folders |
 | `sweepFolders` | — | — (folders of instances not in `hole list`, older than 10 minutes) |
 | `pathStates` | `paths` (absolute; the first 200) | `states`: `file`, `directory` or null (missing, or the plugin may not look) |
+| `sendNote` | `origin`, `instanceId`, `reference: { file, firstLine, lastLine }`, `note` (at most 8 Ki UTF-16 units) | — (posted to the tool windows as the event `sendNote`, then `host::reveal_view("hole")`; a malformed or refused one is answered without quoting the note or the path, and neither is ever logged) |
 
 **Events** go from the code to the tool window: `{"hole": 1, "kind": "event", "type": "startSandbox" |
-"favouritesChanged" | "offerRestart" | "showFavourites", …}`. A dialog never talks to the tool window directly: it asks the code, which
+"favouritesChanged" | "offerRestart" | "showFavourites" | "noteRequested" | "sendNote", …}`. A dialog never talks to the tool window directly: it asks the code, which
 posts the event. **A view message reaches the page of that view in every IDE window** (the host posts it without a
 window), so:
 
@@ -165,9 +167,13 @@ window), so:
 - `showFavourites` (*Hole: Start Favourite…*) carries the token of the tool window used last, which opens its
   favourites popup. A page loaded by the command itself (the tool window was never shown) misses the event: the
   command also leaves `page/favourites-request` (`{ at }`), which a page reads once at start-up and takes when it is
-  younger than 10 s.
+  younger than 10 s;
+- `noteRequested` (the intention, below) carries the root of the file's project, and only the tool window whose own
+  project root (`projectRoot`) it is opens the dialog; for a file outside every open project it carries no root and
+  the token of the tool window used last, like `showFavourites` (every tool window takes one without either); `sendNote` carries the token of the tool window that opened the dialog.
 
-**Dialogs** (`[[contributes.dialogs]]`): `new-sandbox`, `edit-favourites`, `network`, `libraries`, all modal. Each
+**Dialogs** (`[[contributes.dialogs]]`): `new-sandbox`, `edit-favourites`, `network`, `libraries`, `send-note`, all
+modal. Each
 is its own page (`web-src/<id>.html` → `src/dialogs/entries/<id>.tsx` → `src/dialogs/<Component>.tsx`) with its own
 channel; the IDE draws the title bar (the manifest's `title`) and, on macOS, a Close button, so a page draws neither
 (its context — project, agent, instance — is a muted line);
@@ -240,6 +246,31 @@ that maps the owner's UID, as Hole does on Linux, and through the VM's file shar
 through the host one by one; 10 s before the end of the call's budget the rest counts as missing (`HostFiles`), so a
 project with many large transcripts lists fewer sessions instead of crashing the instance.
 
+**Send a selection to the agent.** The intention is a code action of the `notes` module, declared for every language.
+The host asks for code actions on every caret move in every editor with the whole document, drops an answer later than
+50 ms and traps the instance at 500 ms (which ends every sandbox, see [platform](platform.md#plugin-model)), so
+`code_actions` makes no host call and never reads the text: for a non-empty selection it returns one action (no
+`kind`, lazy: `data` holds the reference). It is offered whether a sandbox runs or not, because the code knows no
+sandboxes and cannot ask a page within the call; the tool window decides in the dialog (no running agent tab: nothing
+to choose, *Send* disabled). Resolving the picked action posts `noteRequested` with `host::project_of(file)`'s root and `page/active-window`:
+a provider call has no window the plugin could name or reveal a view in (the host keeps the editor's window only for
+prompts), and the project is the one trace of it — an IDE window holds one project.
+
+```
+editor ─ code_actions ───────► notes.rs: one lazy action with the reference
+picked ─ resolve_code_action ► event noteRequested { projectRoot, origin: active window } to "hole"; Err(Cancelled)
+tool window of projectRoot ──► openDialog("send-note", { origin, reference, targets (may be empty), selected })
+dialog ─ Send ───────────────► request sendNote → event sendNote, reveal_view("hole")
+tool window (token = origin) ► checks → paste → 50 ms → re-check → "\r" → select the tab
+```
+
+The hop through the tool window is needed because `resolve_code_action` runs without a window (only `pick`,
+`pick_many`, `input` and `confirm` may ask there; `reveal_view` fails), while `post_view_message` needs none. A reveal
+from a page's message opens in that page's window. The page composes what is typed (`session/note.ts`): the reference
+relative to the tab's project directory, the note under it, control characters but LF and TAB removed (an ESC could
+end the bracketed paste early), wrapped in one bracketed paste. It types only into a running agent tab whose program
+asked for bracketed paste, and sends the Enter only when the tab still runs the same instance after the pause.
+
 ## The page (`web-src/src`)
 
 | Module | What |
@@ -256,12 +287,13 @@ project with many large transcripts lists fewer sessions instead of crashing the
 | `session/presentation.ts` | tab title, tooltip, restart question |
 | `session/panes.ts` | the panes (dragged with pointer events, `App.tsx` `press`, `ui/paneDrag.ts` `dropTargetAt`: an HTML drag can be picked up in the web view but is never dropped): a tree of splits (with their sizes) whose leaves hold tab ids; where a new tab opens, split, unsplit, moves by drag and drop, the neighbour shown after a close. `App.tsx` keeps one per tool window, syncs it with the manager's tabs on every render and draws it (called as a function, not as a component defined inside `App`, which would remount every render). A change of the tree's shape does create new pane elements: the terminals are attached again and the selected one gets the focus back; a `+` clicked decides only the next start (forgotten after a start without a tab, a tab selected by the user, or 10 minutes) |
 | `session/tracking.ts`, `ui/SessionPrompts.tsx` | the questions of a tracked start (`SessionChooser`: consent, session popup, the older-Hole notice; the popup opens at once for an agent whose last offer listed sessions), the popup's rows and relative times; drawn over the tool window in a root of their own |
+| `session/note.ts`, `session/noteDelivery.ts` | the selection sent to an agent: reference text, cleaning, the targets and the preselection; the dialog's opening and the delivery into the PTY |
 | `session/staged.ts`, `session/header.ts` | the pill changes waiting for a restart; what the header shows (`headerModel`) |
 | `App.tsx`, `ui/` | the tab strip (`TabButton`, `TabMenu`), the header, the empty state (`EmptyState`), the questions (`QuestionBox`, `Information`), the list popups (`ListPopup`, `FavouritesPopup`, `LocationsPopup`), the drop target of a dragged tab (`paneDrag.ts`); DOM only, decisions come from the modules above. `App.tsx` holds the tool window's state, layout and open popup |
 | `ui/kit.css`, `ui/icons.tsx`, `ui/expui/` | the controls of every page after OpenIDEA's own (see [guidelines — page styles](guidelines.md#page-styles)); the toolbar icons (`Icon`) |
 | `favourites/` | favourites and their storage form, the empty-state lines, the location rows, the recent folders (`model.ts`); form validation (`form.ts`); starting a favourite (`start.ts`) |
 | `host/client.ts` | typed requests shared by the tool window and the dialogs |
-| `dialogs/` | the dialog pages: New Sandbox, Edit Favourites, Network, Libraries; `entries/` holds the one-line page entries (`<id>.tsx`, mounted with `page.tsx`), apart from the components |
+| `dialogs/` | the dialog pages: New Sandbox, Edit Favourites, Network, Libraries, Send to Agent; `entries/` holds the one-line page entries (`<id>.tsx`, mounted with `page.tsx`), apart from the components |
 | `network/`, `libraries/` | the rows and texts of the Network and Libraries dialogs |
 
 **A tab's lifecycle** (`SessionManager`):

@@ -124,10 +124,21 @@ export type Request =
     }
   | { type: "offerRestartOnClose"; dialog: DialogId; instanceId: string | null }
   | { type: "pageState"; key: string }
-  | { type: "savePageState"; key: string; value: unknown };
+  | { type: "savePageState"; key: string; value: unknown }
+  | { type: "sendNote"; origin: string; instanceId: string; reference: NoteReference; note: string };
+
+/** The lines of a file a note refers to (1-based; `NoteReference` in `protocol.rs`). */
+export interface NoteReference {
+  file: string;
+  firstLine: number;
+  lastLine: number;
+}
+
+/** The longest note in UTF-16 code units (`NOTE_MAX_UTF16` in `hole_core::note`). */
+export const NOTE_MAX_UTF16 = 8 * 1024;
 
 /** The plugin's dialogs (`[[contributes.dialogs]]`). */
-export type DialogId = "new-sandbox" | "edit-favourites" | "network" | "libraries";
+export type DialogId = "new-sandbox" | "edit-favourites" | "network" | "libraries" | "send-note";
 
 /**
  * The page state *Hole: Start Favourite…* leaves (`{ at }`, milliseconds since the epoch) for a tool window page
@@ -151,7 +162,15 @@ export type PluginEvent =
   | { hole: 1; kind: "event"; type: "favouritesChanged" }
   | { hole: 1; kind: "event"; type: "startSandbox"; config: SandboxConfig; mode: StartMode; origin?: string | null }
   | { hole: 1; kind: "event"; type: "offerRestart"; instanceId: string }
-  | { hole: 1; kind: "event"; type: "showFavourites"; origin?: string | null };
+  | { hole: 1; kind: "event"; type: "showFavourites"; origin?: string | null }
+  | { hole: 1; kind: "event"; type: "noteRequested"; projectRoot?: string | null; origin?: string | null; reference: NoteReference }
+  | { hole: 1; kind: "event"; type: "sendNote"; origin: string; instanceId: string; reference: NoteReference; note: string };
+
+function isReference(value: unknown): value is NoteReference {
+  if (typeof value !== "object" || value === null) return false;
+  const r = value as Record<string, unknown>;
+  return typeof r.file === "string" && Number.isInteger(r.firstLine) && Number.isInteger(r.lastLine);
+}
 
 /** Narrows a message from the code to a plugin event; null for anything else. */
 export function parseEvent(value: unknown): PluginEvent | null {
@@ -161,6 +180,23 @@ export function parseEvent(value: unknown): PluginEvent | null {
   if (m.type === "favouritesChanged") return m as PluginEvent;
   if (m.type === "offerRestart" && typeof m.instanceId === "string") return m as PluginEvent;
   if (m.type === "showFavourites" && (m.origin === undefined || m.origin === null || typeof m.origin === "string")) {
+    return m as PluginEvent;
+  }
+  if (
+    m.type === "noteRequested" &&
+    (m.projectRoot === undefined || m.projectRoot === null || typeof m.projectRoot === "string") &&
+    (m.origin === undefined || m.origin === null || typeof m.origin === "string") &&
+    isReference(m.reference)
+  ) {
+    return m as PluginEvent;
+  }
+  if (
+    m.type === "sendNote" &&
+    typeof m.origin === "string" &&
+    typeof m.instanceId === "string" &&
+    typeof m.note === "string" &&
+    isReference(m.reference)
+  ) {
     return m as PluginEvent;
   }
   if (m.type === "startSandbox" && typeof m.config === "object" && m.config !== null && (m.mode === "agent" || m.mode === "debug")) {

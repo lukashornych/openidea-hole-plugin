@@ -251,6 +251,45 @@ pub enum Request {
         title: String,
         body: String,
     },
+    /// The Send to Agent dialog sends a note: the tool window `origin` types it into the tab of `instanceId`.
+    /// Reply: no payload. A malformed one is answered without the parser's message (it could quote the note).
+    #[serde(rename_all = "camelCase")]
+    SendNote {
+        origin: String,
+        instance_id: String,
+        reference: NoteReference,
+        note: String,
+    },
+}
+
+/// The lines of a file a note refers to (1-based, `firstLine <= lastLine`). Also the intention's `data`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteReference {
+    pub file: String,
+    pub first_line: u32,
+    pub last_line: u32,
+}
+
+/// The event of the intention: the tool window of the IDE window whose project is `projectRoot` (the deepest open
+/// project holding the file) opens the Send to Agent dialog. For a file outside every open project, the tool window
+/// `origin` (the one used last) does; without a token every tool window does.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteRequested {
+    pub project_root: Option<String>,
+    pub origin: Option<String>,
+    pub reference: NoteReference,
+}
+
+/// The event of the dialog's *Send*: the tool window `origin` types the note into the tab of `instanceId`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendNote {
+    pub origin: String,
+    pub instance_id: String,
+    pub reference: NoteReference,
+    pub note: String,
 }
 
 /// What a [`Request::Modify`] does.
@@ -559,9 +598,17 @@ pub fn parse_incoming(text: &str) -> Incoming {
         return Incoming::Ignored;
     }
     let id = message.get("id").and_then(Value::as_str).map(str::to_owned);
+    let message_type = message
+        .get("type")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     match serde_json::from_value::<RequestMessage>(Value::Object(message)) {
         Ok(request) => Incoming::Request(request),
         // serde's message can quote a value of the request (agent arguments): it is never logged
+        Err(_) if message_type.as_deref() == Some("sendNote") => Incoming::Malformed {
+            id,
+            error: "Malformed request".into(),
+        },
         Err(e) => Incoming::Malformed {
             id,
             error: format!("Malformed request: {e}"),
@@ -891,6 +938,67 @@ mod tests {
         assert_eq!(
             json(&error_reply("2", "`hole list --json` failed")),
             json(&fixture("error-reply.json"))
+        );
+    }
+
+    fn reference() -> NoteReference {
+        NoteReference {
+            file: "/home/user/demo/src/main.rs".into(),
+            first_line: 12,
+            last_line: 18,
+        }
+    }
+
+    #[test]
+    fn note_fixtures_parse_and_match() {
+        assert_eq!(
+            json(&event(
+                "noteRequested",
+                &NoteRequested {
+                    project_root: Some("/home/user/demo".into()),
+                    origin: Some("a1b2c3d4e5f6".into()),
+                    reference: reference()
+                }
+            )),
+            json(&fixture("note-requested-event.json"))
+        );
+        let note = "Why does this loop\nnever end?";
+        assert_eq!(
+            parse_incoming(&fixture("send-note-request.json")),
+            Incoming::Request(RequestMessage {
+                id: "9".into(),
+                request: Request::SendNote {
+                    origin: "a1b2c3d4e5f6".into(),
+                    instance_id: "r8tq2c".into(),
+                    reference: reference(),
+                    note: note.into()
+                }
+            })
+        );
+        assert_eq!(
+            json(&event(
+                "sendNote",
+                &SendNote {
+                    origin: "a1b2c3d4e5f6".into(),
+                    instance_id: "r8tq2c".into(),
+                    reference: reference(),
+                    note: note.into()
+                }
+            )),
+            json(&fixture("send-note-event.json"))
+        );
+    }
+
+    #[test]
+    fn a_malformed_note_is_not_quoted() {
+        let Incoming::Malformed { id, error } = parse_incoming(
+            r#"{"hole": 1, "kind": "request", "id": "9", "type": "sendNote", "instanceId": "r8tq2c", "note": "secret", "reference": "secret"}"#,
+        ) else {
+            panic!("expected Malformed");
+        };
+        assert_eq!(
+            (id.as_deref(), error.as_str()),
+            (Some("9"), "Malformed request")
         );
     }
 

@@ -2,6 +2,7 @@
 //! router against the fake `hole`; the component runs it on the host's process API.
 
 mod dialogs;
+mod notes;
 mod settings;
 mod start;
 mod terminal;
@@ -178,6 +179,12 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
         Request::PageState { key } => dialogs::page_state(id, key),
         Request::SavePageState { key, value } => dialogs::save_page_state(id, key, value),
         Request::Notify { level, title, body } => start::notify(id, level, title, body),
+        Request::SendNote {
+            origin,
+            instance_id,
+            reference,
+            note,
+        } => notes::send_note(id, origin, instance_id, reference, note),
     }
 }
 

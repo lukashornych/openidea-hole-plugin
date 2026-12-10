@@ -7,6 +7,7 @@ import type { IdeBridge } from "./host/channel";
 import { createRuntime } from "./host/runtime";
 import { FAVOURITES_REQUEST, FAVOURITES_REQUEST_TTL_MS, type HoleCapability, agentSpec } from "./protocol";
 import { SessionManager, type TabView } from "./session/manager";
+import { NoteDelivery } from "./session/noteDelivery";
 import type { PluginClient } from "./host/client";
 import { tabTitle } from "./session/presentation";
 import { pasteName, pngBase64, typedPath } from "./terminal/imagePaste";
@@ -93,6 +94,19 @@ const origin = runtime.channel.token;
 manager = runtime.manager;
 ide?.onThemeChange?.(() => terminals.retheme());
 
+/** *Hole: Send Selection to Sandbox…*: the dialog opens from here, and the note arrives here. */
+const notes = new NoteDelivery({
+  origin,
+  views: () => runtime.manager.views(),
+  selected: () => runtime.manager.selected(),
+  select: (tabId) => runtime.manager.select(tabId),
+  input: (tabId, data) => runtime.manager.input(tabId, data),
+  bracketedPaste: (tabId) => terminals.bracketedPaste(tabId),
+  openDialog: (dialog, state) => client.openDialog(dialog, state),
+  projectRoot: () => client.projectRoot(),
+  notify: (level, title, body) => client.notify(level, title, body),
+});
+
 let capability: HoleCapability | undefined;
 let favourites: Favourites = { project: [], global: [] };
 /** A new object per offer, so the same instance offered again is a change. */
@@ -170,6 +184,10 @@ runtime.channel.onEvent((event) => {
     draw();
   } else if (event.type === "showFavourites" && (!event.origin || event.origin === origin)) {
     showFavourites();
+  } else if (event.type === "noteRequested") {
+    void notes.onNoteRequested(event.projectRoot, event.origin, event.reference);
+  } else if (event.type === "sendNote") {
+    void notes.deliver(event.origin, event.instanceId, event.reference, event.note);
   }
 });
 

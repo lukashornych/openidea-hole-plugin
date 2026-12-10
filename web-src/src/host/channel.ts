@@ -78,6 +78,7 @@ export const REQUEST_TIMEOUT_MS = {
   offerRestartOnClose: 10_000,
   pageState: 10_000,
   savePageState: 10_000,
+  sendNote: 10_000,
 } as const satisfies Record<Request["type"], number>;
 
 /** A request that ended without a reply of the code. */

@@ -33,6 +33,7 @@ filename date that disagrees with `date:`.
 
 | Date | Record | Kind | Status | Refs |
 |------|--------|------|--------|------|
+| 2026-12-10 | [A selection goes to the agent through an always-offered intention, a dialog of the file's window and a bracketed paste into the PTY](2026-12-10-selection-goes-to-the-agent-through-an-intention-and-the-pty.md) | feature | accepted | — |
 | 2026-12-09 | [The plugin adds the login-shell variables a PTY lacks, found by printenv in a PTY and as a process](2026-12-09-plugin-adds-the-login-shell-variables-a-pty-lacks.md) | fix | proposed | — |
 | 2026-12-09 | [The pages port OpenIDEA's controls onto the frame's theme variables and draw their own popups](2026-12-09-pages-port-openidea-controls-and-draw-their-own-popups.md) | feature | accepted | — |
 | 2026-12-08 | [The OpenIDEA plugin is a stateless Rust component with a Preact page that owns the sandboxes](2026-12-08-openidea-plugin-is-a-stateless-component-with-a-page-that-owns-the-sandboxes.md) | feature | accepted | — |

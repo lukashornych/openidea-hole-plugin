@@ -6,6 +6,7 @@ pub mod folders;
 pub mod forms;
 pub mod host_runner;
 pub mod hostfs;
+pub mod notes;
 pub mod protocol;
 pub mod router;
 pub mod sessions;
@@ -22,7 +23,13 @@ pub const VIEW: &str = "hole";
 
 /// The plugin's dialogs (`[[contributes.dialogs]]` in `plugin.toml`): web pages talking to the code like
 /// the tool window does.
-pub const DIALOGS: [&str; 4] = ["new-sandbox", "edit-favourites", "network", "libraries"];
+pub const DIALOGS: [&str; 5] = [
+    "new-sandbox",
+    "edit-favourites",
+    "network",
+    "libraries",
+    "send-note",
+];
 
 /// The page state *Hole: Start Favourite…* leaves for a tool window page that loads after its event
 /// (`FAVOURITES_REQUEST` in the page's `protocol.ts`).
@@ -127,7 +134,7 @@ impl Views for HolePlugin {
     }
 }
 
-register_plugin!(HolePlugin, views);
+register_plugin!(HolePlugin, views, providers);
 
 #[cfg(test)]
 mod tests {
@@ -222,6 +229,26 @@ mod tests {
             .handle("network", closed(), &host.invocation())
             .unwrap();
         assert_eq!(host.view_messages().len(), before);
+    }
+
+    #[test]
+    fn a_closed_send_note_dialog_forgets_the_selection() {
+        let host = MockHost::install().with_capabilities(&["storage"]);
+        let mut plugin = HolePlugin;
+        let open = r#"{"hole": 1, "kind": "request", "id": "1", "type": "openDialog", "dialog": "send-note", "state": {"origin": "tw1"}}"#;
+        plugin
+            .handle(VIEW, ViewEvent::Message(open.into()), &host.invocation())
+            .unwrap();
+        assert_eq!(host.revealed_views(), vec!["send-note".to_owned()]);
+        assert!(!store::get(&store::dialog_state("send-note")).is_null());
+        let closed = ViewEvent::Other {
+            kind: "closed".into(),
+            data: "{}".into(),
+        };
+        plugin
+            .handle("send-note", closed, &host.invocation())
+            .unwrap();
+        assert!(host.storage().is_empty(), "{:?}", host.storage());
     }
 
     #[test]

@@ -1,5 +1,7 @@
 /** Test doubles of the page's seams; used by the vitest suites only. */
-import type { InstanceInfo, InstanceStatus } from "../protocol";
+import { type InstanceInfo, type InstanceStatus, defaultConfig } from "../protocol";
+import type { TabView } from "./manager";
+import * as Staged from "./staged";
 
 export function instance(instanceId: string, status: InstanceStatus, extra: Partial<InstanceInfo> = {}): InstanceInfo {
   return {
@@ -33,4 +35,20 @@ export function deferred<T>(): { promise: Promise<T>; resolve(value: T): void; r
     reject = rej;
   });
   return { promise, resolve, reject };
+}
+
+/** A tab as the UI sees it: a running agent in `/home/user/demo` unless `extra` says otherwise. */
+export function tabView(id: string, instanceId: string, extra: Partial<TabView> = {}): TabView {
+  return {
+    id,
+    config: defaultConfig(),
+    mode: "agent",
+    state: "running",
+    instanceId,
+    agentTitle: "",
+    projectDirectory: "/home/user/demo",
+    staged: Staged.NONE,
+    checkout: "none",
+    ...extra,
+  };
 }

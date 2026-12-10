@@ -69,6 +69,17 @@ web = "web/libraries.html"
 width = 900
 height = 560
 
+[[contributes.dialogs]]
+id = "send-note"
+title = "Send to Agent"
+web = "web/send-note.html"
+width = 560
+height = 420
+
+[[contributes.providers]]
+kinds = ["code-actions"]
+languages = ["*"]
+
 [[contributes.commands]]
 id = "new-sandbox"
 title = "Hole: New Sandbox…"

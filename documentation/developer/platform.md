@@ -9,7 +9,8 @@ When a newer OpenIDEA changes one of them, update this document and the code tog
 - **Code:** a WebAssembly component (Rust → `wasm32-wasip2`, WASI p2) run by wasmtime. Each plugin has its own store:
   no preopened directories, no environment, no network, no inherited stdio — only clocks, randomness and the host
   functions its capabilities allow.
-- **Activation and reclaim:** the code is instantiated on its first event (`on-view:hole` here). An instance unused
+- **Activation and reclaim:** the code is instantiated on its first event (`on-view:hole` here) — and, because the
+  plugin provides code actions, on the first provider call of any editor (every provider call activates). An instance unused
   for **5 minutes is reclaimed**: its memory is lost; storage and files survive. Keep nothing in memory that cannot
   be rebuilt.
 - **One thread, queued calls:** a plugin runs one call at a time; every message waits for the previous call.
@@ -18,6 +19,17 @@ When a newer OpenIDEA changes one of them, update this document and the code tog
   instance; three crashes in a row mark the plugin *Failed* until it is reloaded.
 - **Blocking prompts do not count against the 5 s:** `confirm`, `pick` and `pick_directory` answered after 9–23 s
   returned normally (spike item 5).
+- **Code actions** (`[[contributes.providers]] kinds = ["code-actions"]`, here for `"*"`, no capability needed) are
+  asked for on every caret move in every editor, with the whole document copied in; an answer later than 50 ms is
+  dropped (harmless) and a call past 500 ms traps the instance, which resets every PTY of the page. A provider call
+  waits behind the page's requests like any other call, so while a long call runs (`hole list`, `prepareStart`) the
+  answer is dropped and the action is missing. An action with `data` and no edits is resolved when picked, with the
+  command budget but **without a window**: only `pick`, `pick_many`, `input` and `confirm` may ask, `reveal_view`
+  fails (the host keeps the editor's window only for those prompts), `post_view_message`, storage and
+  `host::project_of(path)` (the deepest open project holding a path) work; `Error::Cancelled` ends it silently. The bulb lights only for actions
+  without a kind or of kind `quickassist`, `quickfix*` or `refactor*`, and not in read-only documents (`⌥↵` still lists
+  them); a kind-less action stays out of every `only=[…]` query (quick fixes, *Refactor This*, actions on save). The
+  Git diff viewer has no plugin entries: its context menu and a command's editor context are the text editor's only.
 - **`on-schedule` is at least 60 s**, so any faster timer (the `hole list` poll) lives in the page.
 
 ## Web views and dialogs

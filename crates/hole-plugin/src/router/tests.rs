@@ -613,3 +613,70 @@ fn other_messages_get_no_reply_and_malformed_requests_an_error() {
 fn random_numbers_stay_below_the_bound() {
     assert!((0..100).all(|_| random_below(36) < 36));
 }
+
+#[test]
+fn send_note_passes_the_note_to_the_tool_window_without_quoting_it() {
+    let host = MockHost::install().with_capabilities(&["storage"]);
+    let hole = FakeHole::install();
+    let request = |id: &str, instance: &str, note: &str| {
+        serde_json::json!({
+            "hole": 1, "kind": "request", "id": id, "type": "sendNote", "origin": "tw1", "instanceId": instance,
+            "reference": { "file": "/work/app/a.rs", "firstLine": 3, "lastLine": 4 }, "note": note,
+        })
+        .to_string()
+    };
+    let secret = "do-not-quote";
+    let refused = [
+        ask(&hole, &request("1", "BAD", secret)),
+        ask(
+            &hole,
+            &request("2", "r8tq2c", &format!("{secret}{}", "x".repeat(8 * 1024))),
+        ),
+        ask(
+            &hole,
+            &request("3", "r8tq2c", secret).replace("\"firstLine\":3", "\"firstLine\":9"),
+        ),
+        ask(
+            &hole,
+            &request("4", "r8tq2c", secret)
+                .replace("\"firstLine\":3", "\"firstLine\":\"do-not-quote\""),
+        ),
+        ask(
+            &hole,
+            &request("5", "r8tq2c", secret).replace("\"firstLine\":3", "\"firstLine\":0"),
+        ),
+        ask(
+            &hole,
+            &request("6", "r8tq2c", secret)
+                .replace("/work/app/a.rs", &format!("/{}", "x".repeat(4096))),
+        ),
+        ask(
+            &hole,
+            &request("7", "r8tq2c", secret).replace("\"origin\":\"tw1\",", ""),
+        ),
+    ];
+    for reply in &refused {
+        assert_eq!(reply["ok"], false, "{reply}");
+        assert!(!reply.to_string().contains(secret), "{reply}");
+    }
+    assert!(host.view_messages().is_empty());
+    assert!(!host.logs().iter().any(|(_, line)| line.contains(secret)));
+
+    // the longest note: 8 Ki UTF-16 units, an astral character counts twice
+    let longest = format!("😀{}", "x".repeat(8 * 1024 - 2));
+    let reply = ask(&hole, &request("5", "r8tq2c", &longest));
+    assert_eq!(reply["ok"], true, "{reply}");
+    let (view, event) = host.view_messages().pop().expect("an event");
+    assert_eq!(view, crate::VIEW);
+    let event: Value = serde_json::from_str(&event).unwrap();
+    assert_eq!(
+        (
+            event["type"].as_str(),
+            event["instanceId"].as_str(),
+            event["origin"].as_str()
+        ),
+        (Some("sendNote"), Some("r8tq2c"), Some("tw1"))
+    );
+    assert_eq!(event["note"], longest.as_str());
+    assert_eq!(host.revealed_views(), vec![crate::VIEW.to_owned()]);
+}

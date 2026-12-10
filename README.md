@@ -50,6 +50,9 @@ for the sandbox's network access.
 - **In the terminal**: text a program copies with OSC 52 lands on the clipboard; file paths (also those Claude Code
   wraps) are links that open the file, and web links open in the browser; an image pasted with `Cmd+V` / `Ctrl+V` is
   saved for the sandbox and its path typed in.
+- **Send a selection to the agent**: select lines in an editor, press `⌥↵` / `Alt+Enter` and pick *Hole: Send
+  Selection to Sandbox…*; a dialog takes a note, and the reference (`src/main.rs:12-18`) with the note is typed into
+  the running agent and sent.
 - **Agent sessions** (Claude Code and Codex, Hole 2.8.0+, opt-in): the project's sessions are offered when a sandbox
   starts, and a Restart continues the session the sandbox was running.
 
@@ -111,6 +114,10 @@ These come from OpenIDEA's plugin platform; the plugin cannot work around them.
   control, and moving or renaming a project folder leaves its project favourites behind.
 - **Files outside the project** (the global settings file, a path in the output) open in the system editor
   (`open -t` on macOS, `xdg-open` on Linux); without that permission their path is copied to the clipboard.
+- **Send Selection to Sandbox** is not offered in the diff viewer, and in a read-only file only through `⌥↵` /
+  `Alt+Enter`. It is listed for every selection; the dialog opens in the window of the file's project and sends
+  nothing when no agent runs there (it does nothing until that window's *Hole* tool window has been opened once). Text you had typed in the agent's input goes out together with
+  the note.
 - **Session tracking** reads only `~/.claude` and `~/.codex`: an agent folder elsewhere (another `CLAUDE_CONFIG_DIR`,
   a profile mounting another folder) is not tracked.
 

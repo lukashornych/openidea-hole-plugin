@@ -154,4 +154,23 @@ describe("protocol", () => {
     expect(parseEvent({ hole: 1, kind: "event", type: "showFavourites", origin: null })).not.toBeNull();
     expect(parseEvent({ hole: 1, kind: "event", type: "showFavourites", origin: 7 })).toBeNull();
   });
+
+  it("builds and reads the note messages of the fixtures", () => {
+    const reference = { file: "/home/user/demo/src/main.rs", firstLine: 12, lastLine: 18 };
+    const note = "Why does this loop\nnever end?";
+    expect(request("9", { type: "sendNote", origin: "a1b2c3d4e5f6", instanceId: "r8tq2c", reference, note })).toEqual(
+      fixture("send-note-request.json"),
+    );
+    expect(parseEvent(fixture("note-requested-event.json"))).toMatchObject({
+      type: "noteRequested",
+      projectRoot: "/home/user/demo",
+      origin: "a1b2c3d4e5f6",
+      reference,
+    });
+    expect(parseEvent({ hole: 1, kind: "event", type: "noteRequested", projectRoot: 3, reference })).toBeNull();
+    expect(parseEvent(fixture("send-note-event.json"))).toMatchObject({ type: "sendNote", instanceId: "r8tq2c", reference, note });
+    expect(parseEvent({ hole: 1, kind: "event", type: "noteRequested", origin: "x", reference: { file: "/a" } })).toBeNull();
+    expect(parseEvent({ hole: 1, kind: "event", type: "noteRequested", origin: null, reference })).not.toBeNull();
+    expect(parseEvent({ hole: 1, kind: "event", type: "sendNote", instanceId: "r8tq2c", reference, note: 3 })).toBeNull();
+  });
 });
