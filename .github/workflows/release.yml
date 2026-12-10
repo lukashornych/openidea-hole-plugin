@@ -65,32 +65,57 @@ jobs:
         env:
           OPENIDEA_SIGNING_KEY: ${{ secrets.OPENIDEA_SIGNING_KEY }}
           PUBLISHER: ${{ vars.OPENIDEA_PUBLISHER || 'lukashornych' }}
+        # an unsigned release cannot be listed in the marketplace, and its users would have to confirm the signer
+        # change at the next update: never release without the key
         run: |
-          if [ -n "$OPENIDEA_SIGNING_KEY" ]; then
-            umask 077
-            printf '%s' "$OPENIDEA_SIGNING_KEY" > "$RUNNER_TEMP/publisher.key"
-            echo "args=--key $RUNNER_TEMP/publisher.key --publisher $PUBLISHER" >> "$GITHUB_OUTPUT"
+          if [ -z "$OPENIDEA_SIGNING_KEY" ]; then
+            echo "::error::The OPENIDEA_SIGNING_KEY secret is not set; refusing to release an unsigned package"
+            exit 1
           fi
+          umask 077
+          printf '%s' "$OPENIDEA_SIGNING_KEY" > "$RUNNER_TEMP/publisher.key"
+          echo "args=--key $RUNNER_TEMP/publisher.key --publisher $PUBLISHER" >> "$GITHUB_OUTPUT"
+
+      # a draft first: its notes go into the package as What's New, and it is published only with the package
+      - name: Draft release notes
+        id: create_release
+        uses: release-drafter/release-drafter@v6
+        with:
+          version: ${{ steps.release_version.outputs.version }}
+          commitish: ${{ github.sha }}
+          publish: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Write the change notes
+        env:
+          BODY: ${{ steps.create_release.outputs.body }}
+        run: printf '%s\n' "$BODY" > "$RUNNER_TEMP/change-notes.md"
 
       - name: Build and pack the plugin
-        run: scripts/package.sh "${{ steps.plugin_version.outputs.version }}" ${{ steps.signing.outputs.args }}
+        run: >
+          scripts/package.sh "${{ steps.plugin_version.outputs.version }}"
+          --change-notes "$RUNNER_TEMP/change-notes.md" ${{ steps.signing.outputs.args }}
 
       - name: Remove the signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/publisher.key"
 
-      - name: Create release
-        id: create_release
-        uses: release-drafter/release-drafter@v6
-        with:
-          version: ${{ steps.release_version.outputs.version }}
-          publish: true
+      # the SHA-256 goes into the plugin's entry in the community registry (l0ng-ai/openidea-plugins)
+      - name: Checksum
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE: lukashornych.hole-${{ steps.plugin_version.outputs.version }}.oiplugin
+        run: |
+          cd build
+          sha256sum "$PACKAGE" > "$PACKAGE.sha256"
+          echo "SHA-256 of \`$PACKAGE\`: \`$(cut -d' ' -f1 "$PACKAGE.sha256")\`" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload plugin package to release
+      # a listed package is pinned by its SHA-256: never replace an uploaded asset (no --clobber)
+      - name: Upload plugin package and publish the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: >
-          gh release upload "${{ steps.create_release.outputs.tag_name }}"
-          "build/lukashornych.hole-${{ steps.plugin_version.outputs.version }}.oiplugin"
+          TAG: ${{ steps.create_release.outputs.tag_name }}
+          PACKAGE: build/lukashornych.hole-${{ steps.plugin_version.outputs.version }}.oiplugin
+        run: |
+          gh release upload "$TAG" "$PACKAGE" "$PACKAGE.sha256"
+          gh release edit "$TAG" --draft=false --latest
