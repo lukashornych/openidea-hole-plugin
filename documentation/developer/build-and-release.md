@@ -27,8 +27,7 @@ version), `dist/`, `web/`, `icons/`, `settings.schema.json` (the plugin's settin
 | Workflow | Trigger | What it does |
 |----------|---------|--------------|
 | `.github/workflows/dev.yml` (*Dev*) | push to `dev`, pull requests targeting `dev` | ADR index check, `scripts/check-versions.sh`, then the pinned toolchain (`.github/actions/setup-toolchain`), `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `pnpm lint`, `test` and `build`, and `scripts/build.sh` with `openidea-plugin check`. A newer run for the same branch cancels the previous one. |
-| `.github/workflows/release.yml` (*Release*) | push to `main` | resolves the next version, runs the tests, builds and packs the plugin with that version (signed with the `OPENIDEA_SIGNING_KEY` secret, publisher id from the `OPENIDEA_PUBLISHER` variable; fails without the secret), drafts the GitHub release notes, packs them into the package as *What's New*, attaches the `.oiplugin` and its
-`.sha256` to the draft (the SHA-256 is also in the run's summary) and publishes it. A second job then opens the release's pull request in the plugin registry (see *Marketplace* below). Runs are queued, never cancelled. |
+| `.github/workflows/release.yml` (*Release*) | push to `main` | resolves the next version, runs the tests, builds and packs the plugin with that version (signed with the `OPENIDEA_SIGNING_KEY` secret, publisher id from the `OPENIDEA_PUBLISHER` variable; fails without the secret), drafts the GitHub release notes, packs them into the package as *What's New*, attaches the `.oiplugin` and its `.sha256` to the draft (the SHA-256 is also in the run's summary) and publishes it. A second job then opens the release's pull request in the plugin registry (see *Marketplace* below). Runs are queued, never cancelled. |
 
 The setup action reads `scripts/versions.env`: Rust comes from `rust-toolchain.toml`, Node.js and pnpm from their
 setup actions, and `openidea-plugin` is the prebuilt Linux x64 binary attached to the OpenIDEA release at
@@ -86,4 +85,6 @@ a link to the release notes. The registry accepts a version only from an owner l
 scopes (`workflow` because the pushed branch may carry upstream changes to the registry's own workflows, which
 the fork does not have yet). Without the secret the job fails and the version has to be added by hand; the release itself stays
 published. A re-run is safe: it does nothing when the version is already listed, replaces its branch and does not
-open a second pull request.
+open a second pull request. When a release comes out before the previous one's pull request is merged, both append
+to the end of the same file and the newer one conflicts: re-run its `marketplace` job after the older one is merged, which
+rebuilds the branch on the registry's current `main` and keeps the open pull request.

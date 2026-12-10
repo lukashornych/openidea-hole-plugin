@@ -20,6 +20,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       LC_ALL: C.UTF-8
+    outputs:
+      version: ${{ steps.plugin_version.outputs.version }}
+      sha256: ${{ steps.checksum.outputs.sha256 }}
 
     permissions:
       # write permission is required to create a github release
@@ -103,11 +106,13 @@ jobs:
 
       # the SHA-256 goes into the plugin's entry in the community registry (l0ng-ai/openidea-plugins)
       - name: Checksum
+        id: checksum
         env:
           PACKAGE: lukashornych.hole-${{ steps.plugin_version.outputs.version }}.oiplugin
         run: |
           cd build
           sha256sum "$PACKAGE" > "$PACKAGE.sha256"
+          echo "sha256=$(cut -d' ' -f1 "$PACKAGE.sha256")" >> "$GITHUB_OUTPUT"
           echo "SHA-256 of \`$PACKAGE\`: \`$(cut -d' ' -f1 "$PACKAGE.sha256")\`" >> "$GITHUB_STEP_SUMMARY"
 
       # a listed package is pinned by its SHA-256: never replace an uploaded asset (no --clobber)
@@ -119,3 +124,65 @@ jobs:
         run: |
           gh release upload "$TAG" "$PACKAGE" "$PACKAGE.sha256"
           gh release edit "$TAG" --draft=false --latest
+
+  # a separate job: a failed pull request leaves the published release green and can be re-run alone
+  marketplace:
+    name: Open a pull request in the plugin registry
+    needs: release
+    runs-on: ubuntu-latest
+    # the job uses only the registry token, never GITHUB_TOKEN
+    permissions: {}
+
+    steps:
+      # the registry accepts version updates only from an owner of the publisher, so the pull request is opened with
+      # a token of that owner (a classic PAT with the `public_repo` and `workflow` scopes; `workflow` because the pushed branch carries
+      # upstream commits the fork may lack, including changes to the registry's own workflows) from their fork of the registry
+      - name: Add the version to the registry
+        env:
+          GH_TOKEN: ${{ secrets.REGISTRY_PR_TOKEN }}
+          REGISTRY: l0ng-ai/openidea-plugins
+          PLUGIN: lukashornych.hole
+          VERSION: ${{ needs.release.outputs.version }}
+          SHA256: ${{ needs.release.outputs.sha256 }}
+          REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ && "$SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::The release job did not pass a version and SHA-256 (got '$VERSION', '$SHA256')"
+            exit 1
+          fi
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::The REGISTRY_PR_TOKEN secret is not set; add version $VERSION to $REGISTRY by hand"
+            exit 1
+          fi
+          login="$(gh api user --jq .login)"
+          gh repo fork "$REGISTRY" --clone=false >/dev/null 2>&1 || true
+          gh auth setup-git
+          # a full clone: the fork may lack upstream's newest commits, which a shallow push could not send
+          git clone "https://github.com/$REGISTRY.git" registry
+          cd registry
+
+          entry="plugins/$PLUGIN.toml"
+          if grep -qxF "version = \"$VERSION\"" "$entry"; then
+            echo "$PLUGIN $VERSION is already listed in $REGISTRY"
+            exit 0
+          fi
+          branch="update-$PLUGIN-$VERSION"
+          git checkout -b "$branch"
+          printf '\n[[versions]]\nversion = "%s"\npackage = "%s/releases/download/v%s/%s-%s.oiplugin"\nsha256 = "%s"\n' \
+            "$VERSION" "$REPOSITORY" "$VERSION" "$PLUGIN" "$VERSION" "$SHA256" >> "$entry"
+          git -c user.name="$login" -c user.email="$(gh api user --jq .id)+$login@users.noreply.github.com" \
+            commit -q -am "Update $PLUGIN to $VERSION"
+          # a re-run replaces the branch it pushed before
+          git push --force "https://github.com/$login/$(basename "$REGISTRY").git" "$branch"
+
+          if [ -n "$(gh pr list --repo "$REGISTRY" --head "$branch" --state open --json number --jq '.[].number')" ]; then
+            echo "The pull request for $PLUGIN $VERSION is already open"
+            exit 0
+          fi
+          # shellcheck disable=SC2016 # the backticks are Markdown, not a command substitution
+          body="$(printf '**Plugin:** `%s` — %s\n\n**What changed:** [release notes](%s/releases/tag/v%s)\n\n- [x] The package is built from the listed repository and signed with my publisher key.\n- [x] `openidea-plugin check <package>` passes.\n' \
+            "$PLUGIN" "$REPOSITORY" "$REPOSITORY" "$VERSION")"
+          url="$(gh pr create --repo "$REGISTRY" --base main --head "$login:$branch" \
+            --title "Update $PLUGIN to $VERSION" --body "$body")"
+          echo "Registry pull request: $url" >> "$GITHUB_STEP_SUMMARY"
