@@ -308,7 +308,11 @@ button:disabled {
   flex: 1;
   min-height: 0;
 }
-.note-form textarea {
+.note-form label.note textarea {
   flex: 1;
   min-height: 48px;
+}
+/* several references of the Project view: a few lines, the rest scrolls */
+.note-form textarea[readonly] {
+  resize: none;
 }

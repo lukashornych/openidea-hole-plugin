@@ -8,6 +8,7 @@ import {
   noteTargets,
   preselect,
   referenceText,
+  referencesText,
   runningAgentTabs,
 } from "./note";
 
@@ -15,12 +16,20 @@ const reference = { file: "/home/user/demo/src/main.rs", firstLine: 12, lastLine
 
 describe("note text", () => {
   it("makes the reference relative to the project directory", () => {
-    expect(referenceText(reference, "/home/user/demo")).toBe("src/main.rs:12-18");
-    expect(referenceText(reference, "/home/user/demo/")).toBe("src/main.rs:12-18");
-    expect(referenceText({ ...reference, lastLine: 12 }, "/home/user/demo")).toBe("src/main.rs:12");
-    expect(referenceText(reference, "/home/user/dem")).toBe("/home/user/demo/src/main.rs:12-18");
-    expect(referenceText(reference, null)).toBe("/home/user/demo/src/main.rs:12-18");
-    expect(referenceText(reference, "/")).toBe("home/user/demo/src/main.rs:12-18");
+    expect(referenceText(reference, "/home/user/demo")).toBe("@src/main.rs:12-18");
+    expect(referenceText(reference, "/home/user/demo/")).toBe("@src/main.rs:12-18");
+    expect(referenceText({ ...reference, lastLine: 12 }, "/home/user/demo")).toBe("@src/main.rs:12");
+    expect(referenceText(reference, "/home/user/dem")).toBe("@/home/user/demo/src/main.rs:12-18");
+    expect(referenceText(reference, null)).toBe("@/home/user/demo/src/main.rs:12-18");
+    expect(referenceText(reference, "/")).toBe("@home/user/demo/src/main.rs:12-18");
+  });
+
+  it("names files and folders without lines, one per line", () => {
+    const files = [{ file: "/home/user/demo/src/main.rs" }, { file: "/home/user/demo/docs/" }, { file: "/home/user/demo/" }];
+    expect(referencesText(files, "/home/user/demo")).toBe("@src/main.rs\n@docs/\n@./");
+    expect(referencesText(files, null)).toBe("@/home/user/demo/src/main.rs\n@/home/user/demo/docs/\n@/home/user/demo/");
+    expect(referencesText([reference], "/home/user/demo")).toBe("@src/main.rs:12-18");
+    expect(noteMessage(referencesText(files.slice(0, 2), "/home/user/demo"), "Review")).toBe("@src/main.rs\n@docs/\nReview");
   });
 
   it("puts the note under the reference", () => {
@@ -34,7 +43,7 @@ describe("note text", () => {
     expect(cleanText(evil)).toBe("fine[201~rm -rf\tok");
     const message = noteMessage(referenceText({ ...reference, file: "/x/a\u001b[201~b\nc.rs" }, null), evil);
     expect(message).not.toMatch(/\u001b/);
-    expect(message.startsWith("/x/a[201~bc.rs:12-18\n")).toBe(true);
+    expect(message.startsWith("@/x/a[201~bc.rs:12-18\n")).toBe(true);
   });
 });
 
@@ -64,14 +73,17 @@ describe("note targets", () => {
   });
 
   it("reads the dialog state leniently", () => {
-    const state = { origin: "tw1", reference, targets: [{ instanceId: "cccccc", label: "x" }, 3], selected: "cccccc" };
+    const references = [reference, { file: "/home/user/demo/docs/" }];
+    const state = { origin: "tw1", references, targets: [{ instanceId: "cccccc", label: "x" }, 3], selected: "cccccc" };
     expect(noteDialogState(state)).toEqual({
       origin: "tw1",
-      reference,
+      references,
       targets: [{ instanceId: "cccccc", label: "x", projectDirectory: null }],
       selected: "cccccc",
     });
     expect(noteDialogState(null)).toBeUndefined();
-    expect(noteDialogState({ origin: "tw1", reference: {}, targets: [] })).toBeUndefined();
+    expect(noteDialogState({ origin: "tw1", references: [{}], targets: [] })).toBeUndefined();
+    expect(noteDialogState({ origin: "tw1", references: [], targets: [] })).toBeUndefined();
+    expect(noteDialogState({ origin: "tw1", references: [{ file: "/a", firstLine: 3 }], targets: [] })).toBeUndefined();
   });
 });

@@ -182,9 +182,9 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
         Request::SendNote {
             origin,
             instance_id,
-            reference,
+            references,
             note,
-        } => notes::send_note(id, origin, instance_id, reference, note),
+        } => notes::send_note(id, origin, instance_id, references, note),
     }
 }
 

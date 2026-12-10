@@ -11,7 +11,7 @@ activation = ["on-view:hole"]
 
 [capabilities]
 required = ["process:hole", "project.read", "storage"]
-optional = ["process:git", "process:xdg-open", "process:open", "clipboard", "fs.read:~/.hole", "fs.write:~/.hole", "project.write", "process:mkdir", "process:rm", "fs.read:~/.claude", "fs.read:~/.codex", "process:printenv"]
+optional = ["process:git", "process:xdg-open", "process:open", "clipboard", "fs.read:~/.hole", "fs.write:~/.hole", "project.write", "process:mkdir", "process:rm", "fs.read:~/.claude", "fs.read:~/.codex", "process:printenv", "editor.read"]
 
 [capabilities.reasons]
 "process:hole" = "Runs Hole: `hole start` in the tool window's terminals and `hole list`, `hole settings`, `hole modify` and `hole version` to show and change the sandboxes."
@@ -28,6 +28,7 @@ optional = ["process:git", "process:xdg-open", "process:open", "clipboard", "fs.
 "fs.read:~/.claude" = "Lists your Claude Code sessions of the project, so a sandbox can start in one and a Restart can continue it (only with session tracking on)."
 "fs.read:~/.codex" = "Lists your Codex sessions of the project, so a sandbox can start in one and a Restart can continue it (only with session tracking on)."
 "process:printenv" = "Lists environment variables, so a sandbox sees the variables of your login shell (e.g. a `$PROJECT_PATH` in Hole's settings) that the IDE does not pass to terminals. Without it they are missing in the sandbox."
+"editor.read" = "Reads the lines selected in the editor when you send them to a sandbox with Send to Hole…. Without it the whole file is sent."
 "process:git" = "Lists the git worktrees of the project for the tool window's project label and for choosing where a favourite starts."
 
 [contributes.settings]
@@ -89,3 +90,21 @@ category = "Hole"
 id = "start-favourite"
 title = "Hole: Start Favourite…"
 category = "Hole"
+
+[[contributes.commands]]
+id = "send-files"
+title = "Send to Hole…"
+category = "Hole"
+icon = "icons/hole.svg"
+
+[[contributes.menus]]
+menu = "projectView.context"
+command = "send-files"
+
+[[contributes.menus]]
+menu = "editorTab.context"
+command = "send-files"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "send-files"

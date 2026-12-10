@@ -65,7 +65,7 @@ SDK included, and `#[serde(flatten)]` in the protocol), so it is not enabled.
 | Module | What |
 |---|---|
 | `lib.rs` | the `Plugin`, `Views` and `Providers` exports: a page message is routed and the reply posted with `host::post_view_message` |
-| `notes` | the intention *Hole: Send Selection to Sandbox…* (`Providers::code_actions` / `resolve_code_action`, below) |
+| `notes` | the intention *Hole: Send Selection to Sandbox…* (`Providers::code_actions` / `resolve_code_action`) and the command *Send to Hole…* of the Project view (`send_files`), below |
 | `protocol` | the message types (below) |
 | `router` | `handle_message(runner, text)`: parses a request, runs `hole-core`, builds the reply; generic over `CliRunner`, so its tests run against the fake `hole`. `mod.rs` is the dispatch table (one arm per request, no logic: each handler makes its own runner, so it is made where the budget needs it); the handlers live by area in `start.rs` (probe, list, start, the form's facts, `notify`), `tracking.rs` (session offer, consent, per-instance folders), `settings.rs` (settings files, `modify`, the Network and Libraries edits), `dialogs.rs` (dialog state, posted starts, favourites, recent folders, page state), `notes.rs` (`sendNote`) and `terminal.rs` (opening paths, path states, clipboard, pasted images) |
 | `host_runner` | `HostCliRunner`: `CliRunner` on the host's process API |
@@ -151,7 +151,7 @@ both test suites parse the fixtures in `tests/protocol/`, so the definitions can
 | `cleanupFolders` | `instanceId`, `agent?` | `lastSession` (with `agent`: the hook's last event, read first), then `rm -rf` of the instance's paste and session folders |
 | `sweepFolders` | — | — (folders of instances not in `hole list`, older than 10 minutes) |
 | `pathStates` | `paths` (absolute; the first 200) | `states`: `file`, `directory` or null (missing, or the plugin may not look) |
-| `sendNote` | `origin`, `instanceId`, `reference: { file, firstLine, lastLine }`, `note` (at most 8 Ki UTF-16 units) | — (posted to the tool windows as the event `sendNote`, then `host::reveal_view("hole")`; a malformed or refused one is answered without quoting the note or the path, and neither is ever logged) |
+| `sendNote` | `origin`, `instanceId`, `references: [{ file, firstLine?, lastLine? }]` (1–100, paths at most 8 KiB together; both lines or neither), `note` (at most 8 Ki UTF-16 units) | — (posted to the tool windows as the event `sendNote`, then `host::reveal_view("hole")`; a malformed or refused one is answered without quoting the note or the paths, and neither is ever logged) |
 
 **Events** go from the code to the tool window: `{"hole": 1, "kind": "event", "type": "startSandbox" |
 "favouritesChanged" | "offerRestart" | "showFavourites" | "noteRequested" | "sendNote", …}`. A dialog never talks to the tool window directly: it asks the code, which
@@ -168,7 +168,8 @@ window), so:
   favourites popup. A page loaded by the command itself (the tool window was never shown) misses the event: the
   command also leaves `page/favourites-request` (`{ at }`), which a page reads once at start-up and takes when it is
   younger than 10 s;
-- `noteRequested` (the intention, below) carries the root of the file's project, and only the tool window whose own
+- `noteRequested` (the intention and *Send to Hole…*, below) carries the root of the file's project (the invoking
+  window's project for *Send to Hole…*), and only the tool window whose own
   project root (`projectRoot`) it is opens the dialog; for a file outside every open project it carries no root and
   the token of the tool window used last, like `showFavourites` (every tool window takes one without either); `sendNote` carries the token of the tool window that opened the dialog.
 
@@ -259,7 +260,7 @@ prompts), and the project is the one trace of it — an IDE window holds one pro
 ```
 editor ─ code_actions ───────► notes.rs: one lazy action with the reference
 picked ─ resolve_code_action ► event noteRequested { projectRoot, origin: active window } to "hole"; Err(Cancelled)
-tool window of projectRoot ──► openDialog("send-note", { origin, reference, targets (may be empty), selected })
+tool window of projectRoot ──► openDialog("send-note", { origin, references, targets (may be empty), selected })
 dialog ─ Send ───────────────► request sendNote → event sendNote, reveal_view("hole")
 tool window (token = origin) ► checks → paste → 50 ms → re-check → "\r" → select the tab
 ```
@@ -270,6 +271,15 @@ from a page's message opens in that page's window. The page composes what is typ
 relative to the tab's project directory, the note under it, control characters but LF and TAB removed (an ESC could
 end the bracketed paste early), wrapped in one bracketed paste. It types only into a running agent tab whose program
 asked for bracketed paste, and sends the Enter only when the tab still runs the same instance after the pause.
+
+**Send files to the agent.** *Send to Hole…* (command `send-files`, `projectView.context`, `editorTab.context` and `editor.context` menus) reads
+`ctx.selected_paths()` (empty in the editor's menu: then `ctx.editor()`'s path and first selection, read with the
+optional `editor.read`), marks folders with a trailing `/` (`hostfs::stat`), refuses more than `REFERENCES_MAX` paths
+or `REFERENCES_MAX_BYTES` (`hole_core::note`; a notification, no dialog), reveals the tool window of the invoking
+window and posts the same `noteRequested` with the invoking project's root and references without lines. From there
+the flow is the selection's; `referencesText` puts one `@` mention per line (a cleaned path cannot hold a line break); `referenceText` writes
+`@path[:first[-last]]` like the IDE's `mentionOf`, for selections too. A tool
+window page loaded by that reveal misses the event, deliberately: it has no sandbox yet.
 
 ## The page (`web-src/src`)
 
@@ -287,7 +297,7 @@ asked for bracketed paste, and sends the Enter only when the tab still runs the 
 | `session/presentation.ts` | tab title, tooltip, restart question |
 | `session/panes.ts` | the panes (dragged with pointer events, `App.tsx` `press`, `ui/paneDrag.ts` `dropTargetAt`: an HTML drag can be picked up in the web view but is never dropped): a tree of splits (with their sizes) whose leaves hold tab ids; where a new tab opens, split, unsplit, moves by drag and drop, the neighbour shown after a close. `App.tsx` keeps one per tool window, syncs it with the manager's tabs on every render and draws it (called as a function, not as a component defined inside `App`, which would remount every render). A change of the tree's shape does create new pane elements: the terminals are attached again and the selected one gets the focus back; a `+` clicked decides only the next start (forgotten after a start without a tab, a tab selected by the user, or 10 minutes) |
 | `session/tracking.ts`, `ui/SessionPrompts.tsx` | the questions of a tracked start (`SessionChooser`: consent, session popup, the older-Hole notice; the popup opens at once for an agent whose last offer listed sessions), the popup's rows and relative times; drawn over the tool window in a root of their own |
-| `session/note.ts`, `session/noteDelivery.ts` | the selection sent to an agent: reference text, cleaning, the targets and the preselection; the dialog's opening and the delivery into the PTY |
+| `session/note.ts`, `session/noteDelivery.ts` | the selection or files sent to an agent: reference text, cleaning, the targets and the preselection; the dialog's opening and the delivery into the PTY |
 | `session/staged.ts`, `session/header.ts` | the pill changes waiting for a restart; what the header shows (`headerModel`) |
 | `App.tsx`, `ui/` | the tab strip (`TabButton`, `TabMenu`), the header, the empty state (`EmptyState`), the questions (`QuestionBox`, `Information`), the list popups (`ListPopup`, `FavouritesPopup`, `LocationsPopup`), the drop target of a dragged tab (`paneDrag.ts`); DOM only, decisions come from the modules above. `App.tsx` holds the tool window's state, layout and open popup |
 | `ui/kit.css`, `ui/icons.tsx`, `ui/expui/` | the controls of every page after OpenIDEA's own (see [guidelines — page styles](guidelines.md#page-styles)); the toolbar icons (`Icon`) |

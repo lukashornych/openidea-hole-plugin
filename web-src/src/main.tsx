@@ -94,7 +94,7 @@ const origin = runtime.channel.token;
 manager = runtime.manager;
 ide?.onThemeChange?.(() => terminals.retheme());
 
-/** *Hole: Send Selection to Sandbox…*: the dialog opens from here, and the note arrives here. */
+/** *Hole: Send Selection to Sandbox…* and *Send to Hole…*: the dialog opens from here, and the note arrives here. */
 const notes = new NoteDelivery({
   origin,
   views: () => runtime.manager.views(),
@@ -185,9 +185,9 @@ runtime.channel.onEvent((event) => {
   } else if (event.type === "showFavourites" && (!event.origin || event.origin === origin)) {
     showFavourites();
   } else if (event.type === "noteRequested") {
-    void notes.onNoteRequested(event.projectRoot, event.origin, event.reference);
+    void notes.onNoteRequested(event.projectRoot, event.origin, event.references);
   } else if (event.type === "sendNote") {
-    void notes.deliver(event.origin, event.instanceId, event.reference, event.note);
+    void notes.deliver(event.origin, event.instanceId, event.references, event.note);
   }
 });
 

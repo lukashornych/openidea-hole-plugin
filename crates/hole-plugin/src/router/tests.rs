@@ -621,7 +621,7 @@ fn send_note_passes_the_note_to_the_tool_window_without_quoting_it() {
     let request = |id: &str, instance: &str, note: &str| {
         serde_json::json!({
             "hole": 1, "kind": "request", "id": id, "type": "sendNote", "origin": "tw1", "instanceId": instance,
-            "reference": { "file": "/work/app/a.rs", "firstLine": 3, "lastLine": 4 }, "note": note,
+            "references": [{ "file": "/work/app/a.rs", "firstLine": 3, "lastLine": 4 }], "note": note,
         })
         .to_string()
     };
@@ -654,6 +654,31 @@ fn send_note_passes_the_note_to_the_tool_window_without_quoting_it() {
             &hole,
             &request("7", "r8tq2c", secret).replace("\"origin\":\"tw1\",", ""),
         ),
+        // only one of the lines
+        ask(
+            &hole,
+            &request("8", "r8tq2c", secret).replace(",\"lastLine\":4", ""),
+        ),
+        // no reference
+        ask(
+            &hole,
+            &request("9", "r8tq2c", secret).replace(
+                "[{\"file\":\"/work/app/a.rs\",\"firstLine\":3,\"lastLine\":4}]",
+                "[]",
+            ),
+        ),
+        // more paths than one note carries
+        ask(
+            &hole,
+            &request("10", "r8tq2c", secret).replace(
+                "[{\"file\":\"/work/app/a.rs\",\"firstLine\":3,\"lastLine\":4}]",
+                &serde_json::to_string(&vec![
+                    serde_json::json!({ "file": format!("/{}", "x".repeat(4000)) });
+                    3
+                ])
+                .unwrap(),
+            ),
+        ),
     ];
     for reply in &refused {
         assert_eq!(reply["ok"], false, "{reply}");
@@ -679,4 +704,17 @@ fn send_note_passes_the_note_to_the_tool_window_without_quoting_it() {
     );
     assert_eq!(event["note"], longest.as_str());
     assert_eq!(host.revealed_views(), vec![crate::VIEW.to_owned()]);
+
+    // files and folders of the Project view: no lines
+    let files = request("11", "r8tq2c", "").replace(
+        "[{\"file\":\"/work/app/a.rs\",\"firstLine\":3,\"lastLine\":4}]",
+        r#"[{"file":"/work/app/a.rs"},{"file":"/work/app/docs/"}]"#,
+    );
+    assert_eq!(ask(&hole, &files)["ok"], true);
+    let (_, event) = host.view_messages().pop().expect("an event");
+    let event: Value = serde_json::from_str(&event).unwrap();
+    assert_eq!(
+        event["references"],
+        serde_json::json!([{ "file": "/work/app/a.rs" }, { "file": "/work/app/docs/" }])
+    );
 }

@@ -1,6 +1,6 @@
 /**
- * The tool window's part of *Hole: Send Selection to Sandbox…*: it opens the Send to Agent dialog with its agents and
- * types the note into the chosen tab.
+ * The tool window's part of *Hole: Send Selection to Sandbox…* and *Send to Hole…*: it opens the Send to Agent dialog
+ * with its agents and types the note into the chosen tab.
  */
 import type { DialogId, Level, NoteReference } from "../protocol";
 import type { TabView } from "./manager";
@@ -11,7 +11,7 @@ import {
   noteTargets,
   preselect,
   projectDirectoryOf,
-  referenceText,
+  referencesText,
   runningAgentTabs,
 } from "./note";
 
@@ -43,14 +43,14 @@ export class NoteDelivery {
   constructor(private readonly deps: NoteDeliveryDeps) {}
 
   /**
-   * The intention was picked. The tool window of the file's project opens the dialog; for a file outside every open
-   * project, the tool window used last (`origin`, every one without it). With no agent running here the dialog has no
-   * sandbox to choose.
+   * The intention or *Send to Hole…* was picked. The tool window of the project opens the dialog; without a project,
+   * the tool window used last (`origin`, every one without it). With no agent running here the dialog has no sandbox
+   * to choose.
    */
   async onNoteRequested(
     projectRoot: string | null | undefined,
     origin: string | null | undefined,
-    reference: NoteReference,
+    references: NoteReference[],
   ): Promise<void> {
     if (projectRoot) {
       const own = await this.deps.projectRoot().catch(() => null);
@@ -60,11 +60,11 @@ export class NoteDelivery {
     }
     const views = this.deps.views();
     const selected = preselect(views, this.deps.selected()) ?? "";
-    void this.deps.openDialog("send-note", { origin: this.deps.origin, reference, targets: noteTargets(views), selected });
+    void this.deps.openDialog("send-note", { origin: this.deps.origin, references, targets: noteTargets(views), selected });
   }
 
   /** Types the note into the running agent tab of `instanceId` and presses Enter. */
-  async deliver(origin: string, instanceId: string, reference: NoteReference, note: string): Promise<void> {
+  async deliver(origin: string, instanceId: string, references: NoteReference[], note: string): Promise<void> {
     if (origin !== this.deps.origin) return;
     const tab = runningAgentTabs(this.deps.views()).find((t) => t.instanceId === instanceId);
     if (!tab) {
@@ -75,7 +75,7 @@ export class NoteDelivery {
       this.deps.notify("warning", NOT_SENT, `The agent in ${instanceId} is not ready for input.`);
       return;
     }
-    this.deps.input(tab.id, bracketedNote(noteMessage(referenceText(reference, projectDirectoryOf(tab)), note)));
+    this.deps.input(tab.id, bracketedNote(noteMessage(referencesText(references, projectDirectoryOf(tab)), note)));
     this.deps.select(tab.id);
     await new Promise((resolve) => setTimeout(resolve, ENTER_DELAY_MS));
     // the Enter goes only to the program the paste went to

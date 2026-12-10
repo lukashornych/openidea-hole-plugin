@@ -4,5 +4,5 @@
   "type": "noteRequested",
   "projectRoot": "/home/user/demo",
   "origin": "a1b2c3d4e5f6",
-  "reference": { "file": "/home/user/demo/src/main.rs", "firstLine": 12, "lastLine": 18 }
+  "references": [{ "file": "/home/user/demo/src/main.rs", "firstLine": 12, "lastLine": 18 }]
 }

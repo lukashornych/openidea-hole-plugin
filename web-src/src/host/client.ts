@@ -289,9 +289,9 @@ export class PluginClient {
   }
 
   /** Sends a note to the tab of `instanceId` in the tool window `origin`; false (after telling the user) when it did not get through. */
-  async sendNote(origin: string, instanceId: string, reference: NoteReference, note: string): Promise<boolean> {
+  async sendNote(origin: string, instanceId: string, references: NoteReference[], note: string): Promise<boolean> {
     try {
-      const reply = await this.channel.request({ type: "sendNote", origin, instanceId, reference, note });
+      const reply = await this.channel.request({ type: "sendNote", origin, instanceId, references, note });
       if (reply.ok) return true;
       this.notify("error", "Note not sent", reply.error);
     } catch (e) {

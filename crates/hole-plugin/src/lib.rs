@@ -47,7 +47,7 @@ impl Plugin for HolePlugin {
     fn run_command(
         &mut self,
         id: &str,
-        _ctx: &Invocation,
+        ctx: &Invocation,
         _arg: Option<&str>,
     ) -> Result<Option<String>, Error> {
         match id {
@@ -58,6 +58,7 @@ impl Plugin for HolePlugin {
                 host::reveal_view(id)?;
             }
             "start-favourite" => show_favourites()?,
+            "send-files" => notes::send_files(ctx)?,
             _ => return Err(Error::NotFound(format!("command {id}"))),
         }
         Ok(None)

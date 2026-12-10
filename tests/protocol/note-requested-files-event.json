@@ -1,0 +1,8 @@
+{
+  "hole": 1,
+  "kind": "event",
+  "type": "noteRequested",
+  "projectRoot": "/home/user/demo",
+  "origin": null,
+  "references": [{ "file": "/home/user/demo/src/main.rs" }, { "file": "/home/user/demo/docs/" }]
+}

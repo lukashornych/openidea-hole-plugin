@@ -257,29 +257,32 @@ pub enum Request {
     SendNote {
         origin: String,
         instance_id: String,
-        reference: NoteReference,
+        references: Vec<NoteReference>,
         note: String,
     },
 }
 
-/// The lines of a file a note refers to (1-based, `firstLine <= lastLine`). Also the intention's `data`.
+/// What a note refers to: the lines of a file (1-based, `firstLine <= lastLine`; also the intention's `data`), or
+/// a whole file or folder (no lines; a folder's path ends with `/`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteReference {
     pub file: String,
-    pub first_line: u32,
-    pub last_line: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_line: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_line: Option<u32>,
 }
 
-/// The event of the intention: the tool window of the IDE window whose project is `projectRoot` (the deepest open
-/// project holding the file) opens the Send to Agent dialog. For a file outside every open project, the tool window
-/// `origin` (the one used last) does; without a token every tool window does.
+/// The event of the intention and of *Send to Hole…*: the tool window of the IDE window whose project is
+/// `projectRoot` opens the Send to Agent dialog. Without a project, the tool window `origin` (the one used last)
+/// does; without a token every tool window does.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteRequested {
     pub project_root: Option<String>,
     pub origin: Option<String>,
-    pub reference: NoteReference,
+    pub references: Vec<NoteReference>,
 }
 
 /// The event of the dialog's *Send*: the tool window `origin` types the note into the tab of `instanceId`.
@@ -288,7 +291,7 @@ pub struct NoteRequested {
 pub struct SendNote {
     pub origin: String,
     pub instance_id: String,
-    pub reference: NoteReference,
+    pub references: Vec<NoteReference>,
     pub note: String,
 }
 
@@ -944,8 +947,8 @@ mod tests {
     fn reference() -> NoteReference {
         NoteReference {
             file: "/home/user/demo/src/main.rs".into(),
-            first_line: 12,
-            last_line: 18,
+            first_line: Some(12),
+            last_line: Some(18),
         }
     }
 
@@ -957,10 +960,29 @@ mod tests {
                 &NoteRequested {
                     project_root: Some("/home/user/demo".into()),
                     origin: Some("a1b2c3d4e5f6".into()),
-                    reference: reference()
+                    references: vec![reference()]
                 }
             )),
             json(&fixture("note-requested-event.json"))
+        );
+        let whole = |file: &str| NoteReference {
+            file: file.into(),
+            first_line: None,
+            last_line: None,
+        };
+        assert_eq!(
+            json(&event(
+                "noteRequested",
+                &NoteRequested {
+                    project_root: Some("/home/user/demo".into()),
+                    origin: None,
+                    references: vec![
+                        whole("/home/user/demo/src/main.rs"),
+                        whole("/home/user/demo/docs/")
+                    ]
+                }
+            )),
+            json(&fixture("note-requested-files-event.json"))
         );
         let note = "Why does this loop\nnever end?";
         assert_eq!(
@@ -970,7 +992,7 @@ mod tests {
                 request: Request::SendNote {
                     origin: "a1b2c3d4e5f6".into(),
                     instance_id: "r8tq2c".into(),
-                    reference: reference(),
+                    references: vec![reference()],
                     note: note.into()
                 }
             })
@@ -981,7 +1003,7 @@ mod tests {
                 &SendNote {
                     origin: "a1b2c3d4e5f6".into(),
                     instance_id: "r8tq2c".into(),
-                    reference: reference(),
+                    references: vec![reference()],
                     note: note.into()
                 }
             )),

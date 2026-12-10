@@ -1,8 +1,23 @@
-//! A selection sent to the agent of a sandbox: the lines of the reference and the limits of a note.
+//! A selection or files sent to the agent of a sandbox: the lines of a reference and the limits of a note.
 
 /// The longest note, in UTF-16 code units: the PTY of a page buffers at most 64 Ki of them for a program that
 /// does not read, and two notes into a busy program must not end the sandbox.
 pub const NOTE_MAX_UTF16: usize = 8 * 1024;
+
+/// The most references (selected files and folders) one note carries.
+pub const REFERENCES_MAX: usize = 100;
+
+/// The most bytes the paths of a note's references take together: with the note they stay far below the PTY's
+/// 64 Ki buffer.
+pub const REFERENCES_MAX_BYTES: usize = 8 * 1024;
+
+/// Whether the paths fit one note: at least one, at most [`REFERENCES_MAX`] and [`REFERENCES_MAX_BYTES`].
+pub fn references_fit<'a>(paths: impl IntoIterator<Item = &'a str>) -> bool {
+    let (count, bytes) = paths.into_iter().fold((0usize, 0usize), |(c, b), p| {
+        (c + 1, b.saturating_add(p.len()))
+    });
+    count > 0 && count <= REFERENCES_MAX && bytes <= REFERENCES_MAX_BYTES
+}
 
 /// The 1-based first and last line of a selection given as 0-based `(line, character)` positions; `None` when
 /// it is empty. A reversed selection counts the same; an end at the start of a later line leaves that line out.
@@ -46,6 +61,19 @@ mod tests {
         assert_eq!(selected_lines((3, 4), (3, 4)), None, "empty");
         // a line break alone: the line it ends
         assert_eq!(selected_lines((3, 7), (4, 0)), Some((4, 4)));
+    }
+
+    #[test]
+    fn references_that_fit_one_note() {
+        assert!(!references_fit([]));
+        assert!(references_fit(["/work/app/src"]));
+        let many = vec!["/a"; REFERENCES_MAX];
+        assert!(references_fit(many.iter().copied()));
+        let too_many = vec!["/a"; REFERENCES_MAX + 1];
+        assert!(!references_fit(too_many.iter().copied()));
+        let half = "/".repeat(REFERENCES_MAX_BYTES / 2);
+        assert!(references_fit([half.as_str(), half.as_str()]));
+        assert!(!references_fit([half.as_str(), half.as_str(), "x"]));
     }
 
     #[test]

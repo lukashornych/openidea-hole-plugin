@@ -1,5 +1,5 @@
-/** A selection sent to the agent of a sandbox: the text typed into the tab and the tabs that can take it. */
-import { type NoteReference, agentSpec } from "../protocol";
+/** A selection or files sent to the agent of a sandbox: the text typed into the tab and the tabs that can take it. */
+import { type NoteReference, agentSpec, isReferences } from "../protocol";
 import type { TabView } from "./manager";
 import { SessionManager } from "./manager";
 import { cleanTitle } from "./presentation";
@@ -15,7 +15,7 @@ export interface NoteTarget {
 /** What the Send to Agent dialog opens with. */
 export interface NoteDialogState {
   origin: string;
-  reference: NoteReference;
+  references: NoteReference[];
   /** Empty when no agent runs in the tool window: nothing can be sent. */
   targets: NoteTarget[];
   /** The preselected instance ID; empty without targets. */
@@ -37,19 +37,28 @@ function trimSlashes(path: string): string {
   return path.length > 1 ? path.replace(/\/+$/, "") : path;
 }
 
-/** `path:first-last` (one line: `path:line`); the path relative to `projectDirectory` when the file is inside it. */
+/**
+ * An `@` mention as the IDE's own *Send to Agent* writes it: `@path:first-last` (one line: `@path:line`), or `@path`
+ * of a file or folder; the path relative to `projectDirectory` when it is inside it (`./` for the folder itself).
+ */
 export function referenceText(reference: NoteReference, projectDirectory: string | null | undefined): string {
   let path = reference.file;
   const directory = projectDirectory ? trimSlashes(projectDirectory) : "";
   if (directory && path.startsWith(`${directory === "/" ? "" : directory}/`)) {
-    path = path.slice(directory === "/" ? 1 : directory.length + 1);
+    path = path.slice(directory === "/" ? 1 : directory.length + 1) || "./";
   }
-  const lines =
-    reference.firstLine === reference.lastLine ? `${reference.firstLine}` : `${reference.firstLine}-${reference.lastLine}`;
-  return `${cleanText(path).replace(/\n/g, "")}:${lines}`;
+  path = `@${cleanText(path).replace(/\n/g, "")}`;
+  const { firstLine, lastLine } = reference;
+  if (firstLine === undefined || lastLine === undefined) return path;
+  return `${path}:${firstLine === lastLine ? `${firstLine}` : `${firstLine}-${lastLine}`}`;
 }
 
-/** The reference, then the note on the next lines (only the reference when the note is empty). */
+/** The references, one per line: a path cannot hold a line break. */
+export function referencesText(references: NoteReference[], projectDirectory: string | null | undefined): string {
+  return references.map((r) => referenceText(r, projectDirectory)).join("\n");
+}
+
+/** The references, then the note on the next lines (only the references when the note is empty). */
 export function noteMessage(reference: string, note: string): string {
   const text = cleanText(note).replace(/\s+$/, "");
   return text ? `${reference}\n${text}` : reference;
@@ -94,16 +103,7 @@ export function preselect(views: TabView[], selectedId: string | undefined): str
 export function noteDialogState(value: unknown): NoteDialogState | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const state = value as Record<string, unknown>;
-  const reference = state.reference as Record<string, unknown> | undefined;
-  if (
-    typeof state.origin !== "string" ||
-    typeof reference !== "object" ||
-    reference === null ||
-    typeof reference.file !== "string" ||
-    !Number.isInteger(reference.firstLine) ||
-    !Number.isInteger(reference.lastLine) ||
-    !Array.isArray(state.targets)
-  ) {
+  if (typeof state.origin !== "string" || !isReferences(state.references) || !Array.isArray(state.targets)) {
     return undefined;
   }
   const targets = state.targets.filter(
@@ -116,7 +116,7 @@ export function noteDialogState(value: unknown): NoteDialogState | undefined {
   const selected = typeof state.selected === "string" ? state.selected : (targets[0]?.instanceId ?? "");
   return {
     origin: state.origin,
-    reference: reference as unknown as NoteReference,
+    references: state.references,
     targets: targets.map((t) => ({ ...t, projectDirectory: typeof t.projectDirectory === "string" ? t.projectDirectory : null })),
     selected,
   };

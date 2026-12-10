@@ -129,10 +129,10 @@ describe("the Network dialog", () => {
 });
 
 describe("the Send to Agent dialog", () => {
-  const reference = { file: "/work/app/src/main.rs", firstLine: 12, lastLine: 18 };
+  const references = [{ file: "/work/app/src/main.rs", firstLine: 12, lastLine: 18 }];
   const state = {
     origin: "tw1",
-    reference,
+    references,
     targets: [
       { instanceId: "aaaaaa", label: "claude · aaaaaa — app", projectDirectory: "/work/app" },
       { instanceId: "bbbbbb", label: "codex · bbbbbb — lib", projectDirectory: "/work/lib" },
@@ -156,12 +156,12 @@ describe("the Send to Agent dialog", () => {
     const { root, close, sendNote, act } = await open();
     const select = root.querySelector("select")!;
     expect(select.value).toBe("bbbbbb");
-    expect(root.querySelector<HTMLInputElement>("input[readonly]")!.value).toBe("/work/app/src/main.rs:12-18");
+    expect(root.querySelector<HTMLInputElement>("input[readonly]")!.value).toBe("@/work/app/src/main.rs:12-18");
     act(() => {
       select.value = "aaaaaa";
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(root.querySelector<HTMLInputElement>("input[readonly]")!.value).toBe("src/main.rs:12-18");
+    expect(root.querySelector<HTMLInputElement>("input[readonly]")!.value).toBe("@src/main.rs:12-18");
     const textarea = root.querySelector("textarea")!;
     expect(textarea.maxLength).toBe(8192);
     act(() => {
@@ -176,7 +176,7 @@ describe("the Send to Agent dialog", () => {
       await new Promise((r) => setTimeout(r));
     });
     expect(sendNote).toHaveBeenCalledTimes(1);
-    expect(sendNote).toHaveBeenCalledWith("tw1", "aaaaaa", reference, "Why?");
+    expect(sendNote).toHaveBeenCalledWith("tw1", "aaaaaa", references, "Why?");
     expect(close).toHaveBeenCalled();
   });
 
@@ -188,7 +188,7 @@ describe("the Send to Agent dialog", () => {
       send.click();
       await new Promise((r) => setTimeout(r));
     });
-    expect(sendNote).toHaveBeenCalledWith("tw1", "bbbbbb", reference, "");
+    expect(sendNote).toHaveBeenCalledWith("tw1", "bbbbbb", references, "");
     expect(close).not.toHaveBeenCalled();
     await act(async () => {
       send.click();
@@ -202,11 +202,26 @@ describe("the Send to Agent dialog", () => {
     expect(root.textContent).toContain("No agent is running");
     expect(root.querySelector("select")).toBeNull();
     expect(root.querySelector("textarea")!.disabled).toBe(true);
-    expect(root.querySelector<HTMLInputElement>("input[readonly]")!.value).toBe("/work/app/src/main.rs:12-18");
+    expect(root.querySelector<HTMLInputElement>("input[readonly]")!.value).toBe("@/work/app/src/main.rs:12-18");
     const send = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Send")!;
     expect(send.disabled).toBe(true);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true }));
     expect(sendNote).not.toHaveBeenCalled();
+  });
+
+  it("lists the files of the Project view, one per line", async () => {
+    const files = [{ file: "/work/app/src/main.rs" }, { file: "/work/app/docs/" }, { file: "/work/app/" }];
+    const { root, sendNote, act } = await open(undefined, { ...state, references: files, selected: "aaaaaa" });
+    expect(root.querySelector("input[readonly]")).toBeNull();
+    expect(root.querySelector<HTMLTextAreaElement>("textarea[readonly]")!.value).toBe("@src/main.rs\n@docs/\n@./");
+    const note = root.querySelector<HTMLTextAreaElement>("textarea:not([readonly])")!;
+    expect(note.placeholder).toContain("these files");
+    expect(document.activeElement).toBe(note);
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true }));
+      await new Promise((r) => setTimeout(r));
+    });
+    expect(sendNote).toHaveBeenCalledWith("tw1", "aaaaaa", files, "");
   });
 
   it("says when its state is gone", async () => {

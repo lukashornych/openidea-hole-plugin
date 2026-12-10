@@ -696,7 +696,8 @@ hand.
 2. Choosing it opens the **Send to Agent** dialog (modal, centred) in the IDE window whose project holds the file
    (the deepest open project), from its Hole tool window. For a file outside every open project, the window whose
    Hole tool window was used last takes it (as for *Hole: Start Favourite…*):
-   - **Reference** (read-only): `<path>:<first>-<last>`, or `<path>:<line>` for one line; lines are 1-based, a
+   - **Reference** (read-only): an `@` mention as the IDE's own *Send to Agent* writes it, `@<path>:<first>-<last>`,
+     or `@<path>:<line>` for one line; lines are 1-based, a
      selection that ends at the start of a line leaves that line out. The path is relative to the chosen sandbox's
      project directory when the file is inside it, else absolute.
    - **Sandbox**: the running agent tabs of that tool window (mode *agent*, state *running*; Debug Shells and starting,
@@ -735,6 +736,34 @@ something inside the sandbox only when a library mounts it at the same path.
 > selection and the tool window decides in the dialog. When no Hole tool window has been opened since the IDE started,
 > no page takes the event and picking the action does nothing (no sandbox can run then either). The diff viewer
 > offers no plugin actions, so the action is not available there.
+
+### Send files to the agent
+
+Files and folders selected in the Project view, or the file of an editor tab, go to the agent the same way.
+
+1. The context menus of the Project view, of an editor tab and of the editor have **Send to Hole…** (with the Hole
+   tool window's icon), in the plugins' group below the IDE's own *Send to Agent* (the IDE decides the place). In the
+   editor it sends the selected lines (the first selection) like *Hole: Send Selection to Sandbox…*, or the file
+   without lines when nothing is selected; without the optional `editor.read` permission it always sends the file.
+   It is also in Find Action, where it acts on the focused editor like the editor's menu, and with none only says
+   *Select files or folders in the Project view, or text in an editor, to send them to a sandbox.*
+2. Choosing it brings the Hole tool window of that IDE window to the front and opens the **Send to Agent** dialog
+   there, as for a selection, with these differences:
+   - **Reference** (read-only) for one file or folder, **References** (read-only, up to four lines, then it scrolls)
+     for more: one `@` mention per line, `@<path>`, relative to the chosen sandbox's project directory when inside
+     it, else absolute. A folder ends with `/`; the project directory itself is `@./`. There are no line numbers.
+   - The note's placeholder speaks of *these files*.
+3. *Send* types the mentions, one per line, and the note under them, as one bracketed paste followed by Enter; everything
+   else (cleaning, refusals, *Note not sent*) is as for a selection.
+
+At most 100 files and folders whose absolute paths take at most 8 KiB together go at once (about 60 files of a deep
+source tree); with more, a warning says *Too many files to send at once: select at most 100 files and folders, with
+paths of at most 8 KiB together.* and no dialog opens. A tool window that was never opened
+since the IDE started comes up empty, and the dialog does not open (no sandbox can run there yet).
+
+> **OpenIDEA:** a new section. The command gets the selection through `Invocation::selected_paths`, and runs with the
+> IDE window, so it reveals the tool window there; the dialog still opens from the tool window page, which alone knows
+> the sandboxes.
 
 ### Opening files
 
@@ -1031,4 +1060,5 @@ before it. The plugin never writes Ctrl-C (`0x03`) to the terminal.
     input goes out with it. While the plugin code is busy with a long call (a `hole list`, a start being prepared)
     the action may be missing from the list for a moment: the IDE drops a provider answer later than 50 ms. In a
     document with embedded languages, a selection that starts inside an embedded fragment is cut to that fragment by
-    the IDE, so the reference may cover fewer lines.
+    the IDE, so the reference may cover fewer lines. **Send to Hole…** sends at most 100 files and folders at once,
+    and does nothing but show the tool window when it has not been opened since the IDE started.

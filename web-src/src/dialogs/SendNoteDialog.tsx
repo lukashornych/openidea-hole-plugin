@@ -1,7 +1,7 @@
-/** The Send to Agent dialog: the reference, the sandbox it goes to, a note, Send (the IDE draws Close; Escape cancels). */
+/** The Send to Agent dialog: the references, the sandbox they go to, a note, Send (the IDE draws Close; Escape cancels). */
 import { useEffect, useRef, useState } from "preact/hooks";
 import { NOTE_MAX_UTF16 } from "../protocol";
-import { type NoteDialogState, noteDialogState, referenceText } from "../session/note";
+import { type NoteDialogState, noteDialogState, referencesText } from "../session/note";
 import type { DialogProps } from "./page";
 
 export function SendNoteDialog({ client, close }: DialogProps) {
@@ -30,7 +30,7 @@ export function SendNoteDialog({ client, close }: DialogProps) {
     if (!state || !chosen || sending.current) return;
     sending.current = true;
     setBusy(true);
-    const sent = await client.sendNote(state.origin, chosen.instanceId, state.reference, note);
+    const sent = await client.sendNote(state.origin, chosen.instanceId, state.references, note);
     if (sent) {
       close();
       return;
@@ -55,18 +55,27 @@ export function SendNoteDialog({ client, close }: DialogProps) {
   if (state === null) {
     return (
       <div class="dialog-page">
-        <p class="error">The selection is no longer available; pick the action again.</p>
+        <p class="error">What to send is no longer available; pick the action again.</p>
       </div>
     );
   }
 
+  const references = referencesText(state.references, chosen?.projectDirectory);
+  const lines = state.references.every((r) => r.firstLine !== undefined);
   return (
     <div class="dialog-page">
       <div class="form note-form">
-        <label>
-          Reference
-          <input readOnly value={referenceText(state.reference, chosen?.projectDirectory)} />
-        </label>
+        {state.references.length === 1 ? (
+          <label>
+            Reference
+            <input readOnly value={references} />
+          </label>
+        ) : (
+          <label>
+            References
+            <textarea readOnly wrap="off" rows={Math.min(state.references.length, 4)} value={references} />
+          </label>
+        )}
         {chosen ? (
           <label>
             Sandbox
@@ -89,7 +98,7 @@ export function SendNoteDialog({ client, close }: DialogProps) {
             disabled={!chosen}
             maxLength={NOTE_MAX_UTF16}
             value={note}
-            placeholder="Optional: what the agent should do with these lines"
+            placeholder={`Optional: what the agent should do with ${lines ? "these lines" : "these files"}`}
             onInput={(e) => setNote(e.currentTarget.value)}
           />
         </label>

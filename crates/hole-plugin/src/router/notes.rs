@@ -16,16 +16,14 @@ pub(super) fn send_note(
     id: &str,
     origin: String,
     instance_id: String,
-    reference: NoteReference,
+    references: Vec<NoteReference>,
     note: String,
 ) -> String {
     if !instance_id::is_valid(&instance_id) || !note::is_page_token(&origin) {
         return error_reply(id, "The sandbox of the note is not valid.");
     }
-    if reference.file.is_empty()
-        || reference.file.len() > PATH_MAX
-        || reference.first_line == 0
-        || reference.first_line > reference.last_line
+    if !note::references_fit(references.iter().map(|r| r.file.as_str()))
+        || !references.iter().all(is_valid)
     {
         return error_reply(id, "The reference of the note is not valid.");
     }
@@ -45,7 +43,7 @@ pub(super) fn send_note(
             &SendNote {
                 origin,
                 instance_id,
-                reference,
+                references,
                 note,
             },
         ),
@@ -57,4 +55,15 @@ pub(super) fn send_note(
         }
         Err(e) => error_reply(id, &e.to_string()),
     }
+}
+
+/// A path, with both lines (`1 <= first <= last`) or neither.
+fn is_valid(reference: &NoteReference) -> bool {
+    !reference.file.is_empty()
+        && reference.file.len() <= PATH_MAX
+        && match (reference.first_line, reference.last_line) {
+            (Some(first), Some(last)) => first > 0 && first <= last,
+            (None, None) => true,
+            _ => false,
+        }
 }

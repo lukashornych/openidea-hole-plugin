@@ -51,8 +51,9 @@ for the sandbox's network access.
   wraps) are links that open the file, and web links open in the browser; an image pasted with `Cmd+V` / `Ctrl+V` is
   saved for the sandbox and its path typed in.
 - **Send a selection to the agent**: select lines in an editor, press `⌥↵` / `Alt+Enter` and pick *Hole: Send
-  Selection to Sandbox…*; a dialog takes a note, and the reference (`src/main.rs:12-18`) with the note is typed into
-  the running agent and sent.
+  Selection to Sandbox…*; a dialog takes a note, and the reference (`@src/main.rs:12-18`) with the note is typed into
+  the running agent and sent. **Send to Hole…** in the context menu of the editor, an editor tab or the Project
+  view does the same for the selection, the file, or the selected files and folders.
 - **Agent sessions** (Claude Code and Codex, Hole 2.8.0+, opt-in): the project's sessions are offered when a sandbox
   starts, and a Restart continues the session the sandbox was running.
 
@@ -87,6 +88,7 @@ OpenIDEA asks you to grant each capability at installation. Optional ones can be
 | Read `~/.claude` (`fs.read:~/.claude`) | no | Lists your Claude Code sessions of the project, so a sandbox can start in one and a Restart can continue it (only with session tracking on). Without it Claude Code sessions are not tracked. |
 | Read `~/.codex` (`fs.read:~/.codex`) | no | Lists your Codex sessions of the project, so a sandbox can start in one and a Restart can continue it (only with session tracking on). Without it Codex sessions are not tracked. |
 | Run `printenv` (`process:printenv`) | no | Lists environment variables, so a sandbox sees the variables of your login shell (e.g. a `$PROJECT_PATH` in Hole's settings) that OpenIDEA does not pass to the tool window's terminals. Without it they are missing in the sandbox until *File › Reload Environment*, and the first start says so. |
+| Read the editor (`editor.read`) | no | Reads the lines selected in the editor when you send them to a sandbox with *Send to Hole…*. Without it the whole file is sent. |
 | Run `git` (`process:git`) | no | Lists the git worktrees of the project for the tool window's project label and for choosing where a favourite starts. Without it the project folder name is shown and no worktrees are offered. |
 
 ## Known limitations

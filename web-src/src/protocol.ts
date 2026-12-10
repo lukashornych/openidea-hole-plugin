@@ -125,13 +125,16 @@ export type Request =
   | { type: "offerRestartOnClose"; dialog: DialogId; instanceId: string | null }
   | { type: "pageState"; key: string }
   | { type: "savePageState"; key: string; value: unknown }
-  | { type: "sendNote"; origin: string; instanceId: string; reference: NoteReference; note: string };
+  | { type: "sendNote"; origin: string; instanceId: string; references: NoteReference[]; note: string };
 
-/** The lines of a file a note refers to (1-based; `NoteReference` in `protocol.rs`). */
+/**
+ * What a note refers to (`NoteReference` in `protocol.rs`): the lines of a file (1-based), or a whole file or folder
+ * without lines (a folder's path ends with `/`).
+ */
 export interface NoteReference {
   file: string;
-  firstLine: number;
-  lastLine: number;
+  firstLine?: number;
+  lastLine?: number;
 }
 
 /** The longest note in UTF-16 code units (`NOTE_MAX_UTF16` in `hole_core::note`). */
@@ -163,13 +166,20 @@ export type PluginEvent =
   | { hole: 1; kind: "event"; type: "startSandbox"; config: SandboxConfig; mode: StartMode; origin?: string | null }
   | { hole: 1; kind: "event"; type: "offerRestart"; instanceId: string }
   | { hole: 1; kind: "event"; type: "showFavourites"; origin?: string | null }
-  | { hole: 1; kind: "event"; type: "noteRequested"; projectRoot?: string | null; origin?: string | null; reference: NoteReference }
-  | { hole: 1; kind: "event"; type: "sendNote"; origin: string; instanceId: string; reference: NoteReference; note: string };
+  | { hole: 1; kind: "event"; type: "noteRequested"; projectRoot?: string | null; origin?: string | null; references: NoteReference[] }
+  | { hole: 1; kind: "event"; type: "sendNote"; origin: string; instanceId: string; references: NoteReference[]; note: string };
 
 function isReference(value: unknown): value is NoteReference {
   if (typeof value !== "object" || value === null) return false;
   const r = value as Record<string, unknown>;
-  return typeof r.file === "string" && Number.isInteger(r.firstLine) && Number.isInteger(r.lastLine);
+  const lines =
+    (Number.isInteger(r.firstLine) && Number.isInteger(r.lastLine)) || (r.firstLine === undefined && r.lastLine === undefined);
+  return typeof r.file === "string" && lines;
+}
+
+/** At least one reference, each one valid. */
+export function isReferences(value: unknown): value is NoteReference[] {
+  return Array.isArray(value) && value.length > 0 && value.every(isReference);
 }
 
 /** Narrows a message from the code to a plugin event; null for anything else. */
@@ -186,7 +196,7 @@ export function parseEvent(value: unknown): PluginEvent | null {
     m.type === "noteRequested" &&
     (m.projectRoot === undefined || m.projectRoot === null || typeof m.projectRoot === "string") &&
     (m.origin === undefined || m.origin === null || typeof m.origin === "string") &&
-    isReference(m.reference)
+    isReferences(m.references)
   ) {
     return m as PluginEvent;
   }
@@ -195,7 +205,7 @@ export function parseEvent(value: unknown): PluginEvent | null {
     typeof m.origin === "string" &&
     typeof m.instanceId === "string" &&
     typeof m.note === "string" &&
-    isReference(m.reference)
+    isReferences(m.references)
   ) {
     return m as PluginEvent;
   }

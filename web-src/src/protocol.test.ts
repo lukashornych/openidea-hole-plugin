@@ -156,21 +156,28 @@ describe("protocol", () => {
   });
 
   it("builds and reads the note messages of the fixtures", () => {
-    const reference = { file: "/home/user/demo/src/main.rs", firstLine: 12, lastLine: 18 };
+    const references = [{ file: "/home/user/demo/src/main.rs", firstLine: 12, lastLine: 18 }];
     const note = "Why does this loop\nnever end?";
-    expect(request("9", { type: "sendNote", origin: "a1b2c3d4e5f6", instanceId: "r8tq2c", reference, note })).toEqual(
+    expect(request("9", { type: "sendNote", origin: "a1b2c3d4e5f6", instanceId: "r8tq2c", references, note })).toEqual(
       fixture("send-note-request.json"),
     );
     expect(parseEvent(fixture("note-requested-event.json"))).toMatchObject({
       type: "noteRequested",
       projectRoot: "/home/user/demo",
       origin: "a1b2c3d4e5f6",
-      reference,
+      references,
     });
-    expect(parseEvent({ hole: 1, kind: "event", type: "noteRequested", projectRoot: 3, reference })).toBeNull();
-    expect(parseEvent(fixture("send-note-event.json"))).toMatchObject({ type: "sendNote", instanceId: "r8tq2c", reference, note });
-    expect(parseEvent({ hole: 1, kind: "event", type: "noteRequested", origin: "x", reference: { file: "/a" } })).toBeNull();
-    expect(parseEvent({ hole: 1, kind: "event", type: "noteRequested", origin: null, reference })).not.toBeNull();
-    expect(parseEvent({ hole: 1, kind: "event", type: "sendNote", instanceId: "r8tq2c", reference, note: 3 })).toBeNull();
+    expect(parseEvent(fixture("note-requested-files-event.json"))).toMatchObject({
+      type: "noteRequested",
+      references: [{ file: "/home/user/demo/src/main.rs" }, { file: "/home/user/demo/docs/" }],
+    });
+    expect(parseEvent({ hole: 1, kind: "event", type: "noteRequested", projectRoot: 3, references })).toBeNull();
+    expect(parseEvent(fixture("send-note-event.json"))).toMatchObject({ type: "sendNote", instanceId: "r8tq2c", references, note });
+    const half = { file: "/a", firstLine: 3 };
+    expect(parseEvent({ hole: 1, kind: "event", type: "noteRequested", origin: "x", references: [half] })).toBeNull();
+    expect(parseEvent({ hole: 1, kind: "event", type: "noteRequested", origin: "x", references: [] })).toBeNull();
+    expect(parseEvent({ hole: 1, kind: "event", type: "noteRequested", origin: "x", reference: references[0] })).toBeNull();
+    expect(parseEvent({ hole: 1, kind: "event", type: "noteRequested", origin: null, references })).not.toBeNull();
+    expect(parseEvent({ hole: 1, kind: "event", type: "sendNote", instanceId: "r8tq2c", references, note: 3 })).toBeNull();
   });
 });
