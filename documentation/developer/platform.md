@@ -95,7 +95,11 @@ and `pty-error {error}` (`src/features/plugins/views/ptyBridge.ts`).
 - **Input:** more than 64 Ki UTF-16 units of input the program has not taken yet end the session; there is no ack.
 - **Keys:** a key with Ctrl, Cmd or Alt (except the editing keys A, C, V, X, Z, Y) and F-keys go to the IDE after the
   page's handlers, unless a handler called `preventDefault` — xterm.js does for the keys it handles
-  (`src/features/plugins/views/frame-bridge.js`).
+  (`src/features/plugins/views/frame-bridge.js`). So the page keeps ⌘F, ⌘← / ⌘→ / ⌘⌫ and ⌥← / ⌥→ / ⌥⌫ from the IDE
+  (and the find bar its own keys) by calling `preventDefault`. The terminal's custom key handler also returns
+  `false` for them and for Shift+Enter on every phase of the key, so xterm.js does not send its own sequence: xterm.js
+  6.0 sends `\r` for Shift+Enter and nothing for ⌘← / ⌘→, and has no kitty keyboard protocol through which a program
+  could ask for more.
 - **`pty-kill`** sends a hangup to the process group and a kill 1.5 s later. **The page gets no `pty-exit` for a
   killed session**: the bridge drops the session at once (`stop`). A `hole start` killed this way is torn down by
   Hole in about 2 s (`stopping`, then gone from `hole list`, item 1).

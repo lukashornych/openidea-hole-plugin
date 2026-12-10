@@ -8,8 +8,10 @@ import { type SessionManager, type TabView, SessionManager as Manager } from "./
 import { type Node, Panes, paneOf } from "./session/panes";
 import { restartQuestion } from "./session/presentation";
 import { changes } from "./session/staged";
+import type { SearchOptions } from "./terminal/xtermTerminals";
 import { EmptyState } from "./ui/EmptyState";
 import { FavouritesPopup } from "./ui/FavouritesPopup";
+import { FindBar, type FindView, NO_OPTIONS } from "./ui/FindBar";
 import { Header } from "./ui/Header";
 import { Icon } from "./ui/icons";
 import { Information } from "./ui/Information";
@@ -21,9 +23,11 @@ import { TabButton } from "./ui/TabButton";
 import { TabMenu } from "./ui/TabMenu";
 
 /** What the page shows a terminal with (`XtermTerminals`). */
-export interface TerminalView {
+export interface TerminalView extends FindView {
   attach(tabId: string, element: HTMLElement): void;
   focus(tabId: string): void;
+  /** The text selected in the tab's terminal. */
+  selection(tabId: string): string;
 }
 
 /** What the tool window asks of the code besides the sandboxes. */
@@ -55,6 +59,8 @@ export interface AppProps {
   locations: LocationServices;
   /** *Hole: Start Favourite…*: a new object opens the favourites popup, centred. */
   favouritesRequest?: object;
+  /** ⌘F in a terminal: a new object opens the find bar of its tab. */
+  findRequest?: { tabId: string };
   /** Opens the Network / Libraries dialog of a tab. */
   onNetwork?(tab: TabView): void;
   onLibraries?(tab: TabView): void;
@@ -76,6 +82,17 @@ interface Question {
   text: string;
   confirm: string;
   onYes(): void;
+}
+
+/**
+ * The find bar: open for `tabId`, none when undefined. The query and the options stay for the next one; `seq` counts
+ * the requests to open it, each of which focuses its field.
+ */
+interface Find {
+  tabId?: string;
+  seq: number;
+  query: string;
+  options: SearchOptions;
 }
 
 /** Re-renders on every change of the manager, and every second while a restart is prepared. */
@@ -112,12 +129,37 @@ export function App(props: AppProps) {
   const dragging = dragged && tabs.some((tab) => tab.id === dragged) ? dragged : undefined;
   const [dropTarget, setDropTarget] = useState<DropTarget>();
   const [popup, setPopup] = useState<Popup>();
+  const [find, setFind] = useState<Find>({ seq: 0, query: "", options: NO_OPTIONS });
+  const findField = useRef<HTMLInputElement>(null);
+  const focusedFind = useRef(0);
+  const focusedTab = useRef<string | undefined>(undefined);
   /** One start at a time: a popup closes only after the round trip. */
   const busy = useRef(false);
 
   useEffect(() => {
     if (props.favouritesRequest) setPopup({ kind: "favourites" });
   }, [props.favouritesRequest]);
+
+  /** Opens the find bar of a tab, or focuses it again; a bar just opened starts from a one-line selection. */
+  const openFind = (tabId: string) => {
+    const selection = find.tabId === tabId ? "" : terminals.selection(tabId).trim();
+    setFind({
+      ...find,
+      tabId,
+      seq: find.seq + 1,
+      query: selection && !selection.includes("\n") ? selection : find.query,
+    });
+  };
+  const closeFind = (refocus: boolean) => {
+    const tabId = find.tabId;
+    if (!tabId) return;
+    setFind({ ...find, tabId: undefined });
+    if (refocus) terminals.focus(tabId);
+  };
+
+  useEffect(() => {
+    if (props.findRequest) openFind(props.findRequest.tabId);
+  }, [props.findRequest]);
 
   const closePopup = (blurred?: boolean) => {
     setPopup(undefined);
@@ -159,11 +201,41 @@ export function App(props: AppProps) {
       <LocationsPopup state={popup.state} services={props.locations} anchor={popup.anchor} onClose={closePopup} />
     ) : null;
 
+  // read before the render's changes reach the page, which may re-create the field
+  const fieldFocused = useRef(false);
+  fieldFocused.current = !!findField.current && document.activeElement === findField.current;
+
   // after the render that showed the tab's terminal; a changed layout re-creates the pane elements, which takes
-  // the focus out of the terminal
+  // the focus out of the terminal. A find bar just opened takes it instead, and keeps it through a layout change.
   useEffect(() => {
-    if (selected) terminals.focus(selected);
-  }, [selected, terminals, layout]);
+    const changed = selected !== focusedTab.current;
+    focusedTab.current = selected;
+    const field = findField.current;
+    if (find.tabId && find.seq !== focusedFind.current && field) {
+      focusedFind.current = find.seq;
+      field.focus();
+      field.select();
+      return;
+    }
+    if (!selected) return;
+    if (!changed && field && fieldFocused.current) {
+      field.focus();
+      return;
+    }
+    terminals.focus(selected);
+  }, [selected, terminals, layout, find.seq]);
+
+  // the find bar closes when its tab is no longer shown in its pane, or its program starts again
+  const findTab = tabs.find((tab) => tab.id === find.tabId);
+  const findShown = !!findTab && paneOf(panes.root, findTab.id)?.shown === findTab.id;
+  const findState = useRef<{ tabId: string; state: string } | undefined>(undefined);
+  useEffect(() => {
+    const before = findState.current;
+    const restarted = before?.tabId === findTab?.id && before?.state !== "starting" && findTab?.state === "starting";
+    findState.current = findTab && { tabId: findTab.id, state: findTab.state };
+    // a bar of a hidden tab goes with the selection, which focuses a terminal; one closed in place gives the keys back
+    if (find.tabId && (!findShown || restarted)) closeFind(findShown && document.activeElement === findField.current);
+  });
 
   useEffect(() => {
     if (!props.restartOffer) return;
@@ -425,12 +497,27 @@ export function App(props: AppProps) {
                     libraries: props.onLibraries,
                   }}
                 />
-                <div
-                  class="terminal"
-                  ref={(element) => {
-                    if (element && id === pane.shown) terminals.attach(id, element);
-                  }}
-                />
+                {/* the find bar beside the terminal's element, whose children xterm.js owns */}
+                <div class="terminal-area">
+                  <div
+                    class="terminal"
+                    ref={(element) => {
+                      if (element && id === pane.shown) terminals.attach(id, element);
+                    }}
+                  />
+                  {find.tabId === id && id === pane.shown && (
+                    <FindBar
+                      tabId={id}
+                      view={terminals}
+                      query={find.query}
+                      options={find.options}
+                      field={findField}
+                      onQuery={(query) => setFind((f) => ({ ...f, query }))}
+                      onOptions={(options) => setFind((f) => ({ ...f, options }))}
+                      onClose={() => closeFind(true)}
+                    />
+                  )}
+                </div>
               </div>
             );
           })}
@@ -486,6 +573,15 @@ export function App(props: AppProps) {
               run: () => panes.split(menu.tabId, "column"),
             },
             { label: "Unsplit", enabled: panes.canUnsplit(), run: () => panes.unsplit(menu.tabId) },
+            {
+              label: "Find in Terminal",
+              enabled: true,
+              run: () => {
+                panes.userSelected();
+                manager.select(menu.tabId);
+                openFind(menu.tabId);
+              },
+            },
             { label: "Close", enabled: true, run: () => manager.close(menu.tabId) },
           ]}
           onRun={(run) => {

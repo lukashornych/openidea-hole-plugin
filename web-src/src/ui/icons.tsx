@@ -3,10 +3,15 @@ import type { TabState } from "../session/manager";
 import add from "./expui/general/add.svg?raw";
 import close from "./expui/general/close.svg?raw";
 import copy from "./expui/general/copy.svg?raw";
+import down from "./expui/general/down.svg?raw";
 import edit from "./expui/general/edit.svg?raw";
 import refresh from "./expui/general/refresh.svg?raw";
 import remove from "./expui/general/remove.svg?raw";
 import settings from "./expui/general/settings.svg?raw";
+import up from "./expui/general/up.svg?raw";
+import exactWords from "./expui/inline/exactWords.svg?raw";
+import matchCase from "./expui/inline/matchCase.svg?raw";
+import regex from "./expui/inline/regex.svg?raw";
 import folder from "./expui/nodes/folder.svg?raw";
 import library from "./expui/nodes/library.svg?raw";
 
@@ -15,7 +20,7 @@ import library from "./expui/nodes/library.svg?raw";
  * drawn in their style where OpenIDEA has no monochrome one. The greys become `currentColor`, so an icon follows
  * its button's colour; the light fill of the two-tone ones is dropped (it would be a light patch in dark themes).
  */
-const EXPUI = { add, close, copy, edit, refresh, remove, settings, folder, library };
+const EXPUI = { add, close, copy, edit, refresh, remove, settings, folder, library, up, down, matchCase, exactWords, regex };
 
 const DRAWN = {
   restart:

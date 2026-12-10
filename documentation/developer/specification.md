@@ -182,7 +182,29 @@ Hole's own interactive prompts (e.g. `Update agents now? [Y/n/s]`, project trust
 user to answer. The plugin does not intercept them.
 
 **`Escape`** in a sandbox terminal always goes to the program (e.g. interrupts Claude Code); it does not move the focus
-to the editor as in other tool windows.
+to the editor as in other tool windows. Only in the find bar does it close the bar instead (see *Find* below).
+
+**Keys in the terminal**, as in OpenIDEA's own Terminal:
+
+- **`Shift+Enter`** sends `Esc` + `Return`, as `⌥↵` / `Alt+Enter` does: a new line in Claude Code's and Codex's prompt
+  instead of a submit (in a debug shell it is readline's Meta+Return, not a run of the line);
+- on macOS, **`⌘←` / `⌘→`** move to the start / end of the line (`Ctrl+A` / `Ctrl+E`), **`⌘⌫`** deletes to its start
+  (`Ctrl+U`), **`⌥←` / `⌥→`** move by a word (`Esc b` / `Esc f`) and **`⌥⌫`** deletes the word before (`Ctrl+W`);
+  with `Shift` these keys stay as they were;
+- on macOS, **`⌘F`** opens the find bar. Windows and Linux have no key for it (`Ctrl+F` stays with the program); every
+  OS has **Find in Terminal** in the tab's context menu.
+
+**Find.** The find bar searches the tab's scrollback; it sits at the top right of the tab's terminal. Opening it
+focuses its field (the text selected) and, when the bar was closed, takes a one-line terminal selection as the query.
+It highlights every match while typing (up to 2000 highlighted) and shows `3/12` or `0 results` (the field then
+marked). `Enter` / `F3` / `⌘G` (`Ctrl+G`) go to the next match, with `Shift` to the previous one, as do the ↓ / ↑
+buttons; **Match Case**, **Words** and **Regex** toggle with their buttons or `⌥C` / `⌥W` / `⌥X` (`Alt+C/W/X`). `⌘F` in
+the bar selects the query again. `Escape` or × closes it, removes the highlights and gives the keys back to the
+terminal. The bar is one per tool window: it closes when its tab is no longer the one its pane shows, the tab closes,
+or its program starts again; it stays open when the focus goes elsewhere. While the program draws in the terminal's
+alternate screen, which has no scrollback (Claude Code does: it keeps what was scrolled away itself and redraws it
+when scrolled), the bar notes *Only the visible screen: the program keeps its history itself*. The query and the toggles stay for the next
+time.
 
 > **OpenIDEA:** the sentence on the Terminal plugin's "Move focus to the editor with Escape" setting is left out: the
 > terminal is the plugin's own (xterm.js), and Escape in the focused page stays with it.

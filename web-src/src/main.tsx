@@ -45,6 +45,10 @@ const terminals = new XtermTerminals({
   pathStates: (paths) => pluginClient?.pathStates(paths) ?? Promise.resolve(paths.map(() => null)),
   openPath: (path, line, column) => void pluginClient?.openFile(path, line, column),
   openUrl: (url) => void pluginClient?.openUrl(url),
+  find: (tabId) => {
+    findRequest = { tabId };
+    draw();
+  },
 });
 
 /** Saves a pasted image into the sandbox's paste folder and types its path in the sandbox. */
@@ -113,6 +117,8 @@ let favourites: Favourites = { project: [], global: [] };
 let restartOffer: { instanceId: string } | undefined;
 /** A new object per *Hole: Start Favourite…*, so the same request again is a change. */
 let favouritesRequest: object | undefined;
+/** A new object per ⌘F, so the same tab again is a change. */
+let findRequest: { tabId: string } | undefined;
 const root = document.getElementById("app")!;
 
 function draw(): void {
@@ -128,6 +134,7 @@ function draw(): void {
       onFavourite={(favourite, mode) => startFavourite(client, favourite, mode, origin)}
       locations={client}
       favouritesRequest={favouritesRequest}
+      findRequest={findRequest}
       onNetwork={(tab) => void client.openDialog("network", sandboxState(tab))}
       onLibraries={(tab) =>
         void client.openDialog("libraries", {

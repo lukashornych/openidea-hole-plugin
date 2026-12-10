@@ -188,11 +188,62 @@ button.link:disabled {
   gap: 2px;
 }
 
+/* the terminal and, over its top right corner, the find bar */
+.terminal-area {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
 /* xterm.js fits the terminal into this element's content box, inside the padding */
 .terminal {
   flex: 1;
   min-height: 0;
   padding: 6px 4px 0 10px;
+}
+
+.find-bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 4px 6px;
+  background: var(--k-popup-bg);
+  border: 1px solid var(--k-edge);
+  border-top: none;
+  border-right: none;
+  border-bottom-left-radius: 6px;
+}
+.find-bar input {
+  width: 18ch;
+  min-width: 0;
+  margin-right: 4px;
+}
+.find-count {
+  min-width: 7ch;
+  padding: 0 4px;
+  color: var(--openidea-fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+.find-count.none {
+  color: var(--openidea-danger);
+}
+.find-note {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  color: var(--openidea-fg-muted);
+  font-size: 12px;
 }
 
 /* xterm.css paints its viewport black; the rows it does not fill around the canvas show it as a dark frame */

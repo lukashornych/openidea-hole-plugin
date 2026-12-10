@@ -179,7 +179,13 @@ Allow on Ports… / Allow `*.parent`, Remove of a runtime entry and of a saved o
 closing, *Saved in* and the profile source with Hole 2.8.0); the Libraries dialog (Add to either file, Edit, Remove,
 ⚠ duplicates, *restart to apply* after reopening, the restart offered after closing); image paste with a screenshot on the clipboard (Cmd+V on macOS; the path appears as a bracketed paste; with *Image
 paste* off a warning once), the paste folder gone after the sandbox ends, a path link (relative, absolute,
-`path:12:5`, a path Claude Code wrapped at the right edge or in a table cell), OSC 52 copy
+`path:12:5`, a path Claude Code wrapped at the right edge or in a table cell); the terminal's keys (⌘F in a focused
+terminal opens the find bar and the IDE does nothing else; ⌘← / ⌘→ / ⌘⌫ and ⌥← / ⌥→ / ⌥⌫ in Claude Code's prompt
+and in a debug shell's bash; ⇧⌘← sends nothing odd; Shift+Enter a new line in Claude Code and Codex, Enter submits,
+⌥↵ still a new line, in a debug shell Shift+Enter does not run the line); the find bar (highlights in the scrollback,
+the counter, Enter / Shift+Enter, ⌥C / ⌥W / ⌥X toggle and type nothing, Escape closes and the next key goes to the
+agent, the current match visible over the selection, *Find in Terminal* from the tab menu, two panes, a tab switch
+closes it, the terminal keeping its full height with the bar open, Islands Light and Dark), OSC 52 copy
 (`printf '\e]52;c;%s\a' "$(printf 'žluťoučký' | base64)"` in a debug shell), a path link after emoji or CJK text; split panes (*Split Right* / *Split Down* / *Unsplit* from a tab's context menu,
 dragging a tab between panes and to each edge, dragging a divider, a new sandbox from each pane's `+` and from a
 dialog opened by it, closing the last tab of a pane, the sandbox keeping its session through every move);

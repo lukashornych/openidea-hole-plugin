@@ -113,6 +113,11 @@ button.primary:disabled {
 .k-ib[aria-expanded="true"] {
   background: var(--k-wash-pressed);
 }
+/* a toggle that is on */
+.k-ib[aria-pressed="true"] {
+  background: var(--k-wash-pressed);
+  color: var(--openidea-fg-strong);
+}
 .k-ib:disabled {
   color: var(--k-faint);
   cursor: default;

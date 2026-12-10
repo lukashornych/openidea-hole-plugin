@@ -49,7 +49,8 @@ for the sandbox's network access.
 - **Libraries dialog**: the libraries of both settings files, of this start and of the profile; Add, Edit, Remove.
 - **In the terminal**: text a program copies with OSC 52 lands on the clipboard; file paths (also those Claude Code
   wraps) are links that open the file, and web links open in the browser; an image pasted with `Cmd+V` / `Ctrl+V` is
-  saved for the sandbox and its path typed in.
+  saved for the sandbox and its path typed in. `Shift+Enter` inserts a new line in the agent's prompt, `⌘←` / `⌘→`
+  go to the start / end of the line, and `⌘F` (or *Find in Terminal* in the tab's context menu) searches the output.
 - **Send a selection to the agent**: select lines in an editor, press `⌥↵` / `Alt+Enter` and pick *Hole: Send
   Selection to Sandbox…*; a dialog takes a note, and the reference (`@src/main.rs:12-18`) with the note is typed into
   the running agent and sent. **Send to Hole…** in the context menu of the editor, an editor tab or the Project

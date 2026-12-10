@@ -4,12 +4,15 @@
  * jsdom cannot run xterm.js; the logic it feeds lives in the session manager.
  */
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { type IBuffer, type ILink, type ITheme, Terminal } from "@xterm/xterm";
 import type { Terminals } from "../session/manager";
 import { imageOf } from "./imagePaste";
+import { MAC, terminalKey } from "./keys";
 import { osc52 } from "./osc52";
 import { PathScanner, resolvePath } from "./pathLinks";
+import { type SearchDecorations, searchDecorations } from "./searchColors";
 import { isWebUrl, scanUrls } from "./urlLinks";
 
 /** What a terminal reports to the tab. */
@@ -29,6 +32,21 @@ export interface TerminalEvents {
   openPath(path: string, line?: number, column?: number): void;
   /** A web link was clicked: a URL in the output or the target of an OSC 8 hyperlink. */
   openUrl(url: string): void;
+  /** ⌘F in the terminal: open the find bar. */
+  find(tabId: string): void;
+}
+
+/** What the find bar searches with. */
+export interface SearchOptions {
+  caseSensitive: boolean;
+  wholeWord: boolean;
+  regex: boolean;
+}
+
+/** The current match (0-based, -1 when none is selected) and how many there are. */
+export interface SearchResult {
+  index: number;
+  count: number;
 }
 
 /** How many logical lines before a line its link scan reads: a path wrapped in a table cell may span many. */
@@ -37,6 +55,8 @@ const LINES_BEFORE = 12;
 interface Entry {
   terminal: Terminal;
   fit: FitAddon;
+  search: SearchAddon;
+  searchListeners: Set<(result: SearchResult) => void>;
   element?: HTMLElement;
   observer?: ResizeObserver;
 }
@@ -61,6 +81,7 @@ function theme(): ITheme {
 export class XtermTerminals implements Terminals {
   private readonly entries = new Map<string, Entry>();
   private readonly disposed = new Set<string>();
+  private decorations?: SearchDecorations;
 
   constructor(private readonly events: TerminalEvents) {}
 
@@ -160,7 +181,60 @@ export class XtermTerminals implements Terminals {
 
   /** Follows a theme change of the IDE. */
   retheme(): void {
+    this.decorations = undefined;
     for (const { terminal } of this.entries.values()) terminal.options.theme = theme();
+  }
+
+  /** Selects the next or previous match in the tab's scrollback (after the selection), highlighting every match. */
+  find(tabId: string, query: string, options: SearchOptions, direction: "next" | "previous"): void {
+    const entry = this.entries.get(tabId);
+    if (!entry) return;
+    if (!query) {
+      this.clearSearch(tabId);
+      return;
+    }
+    this.decorations ??= searchDecorations((name) => cssVariable(name, ""));
+    const search = { ...options, decorations: this.decorations };
+    try {
+      if (direction === "next") entry.search.findNext(query, search);
+      else entry.search.findPrevious(query, search);
+    } catch {
+      // an invalid regular expression
+      this.clearSearch(tabId);
+    }
+  }
+
+  /** Removes the match highlights and the selected match. */
+  clearSearch(tabId: string): void {
+    const entry = this.entries.get(tabId);
+    if (!entry) return;
+    entry.search.clearDecorations();
+    entry.terminal.clearSelection();
+    for (const listener of entry.searchListeners) listener({ index: -1, count: 0 });
+  }
+
+  /** Follows the tab's search results; returns the function that stops it. */
+  onSearchResults(tabId: string, listener: (result: SearchResult) => void): () => void {
+    const listeners = this.entries.get(tabId)?.searchListeners;
+    listeners?.add(listener);
+    return () => listeners?.delete(listener);
+  }
+
+  /**
+   * Follows whether the tab's program draws in the alternate screen, which has no scrollback; called at once with
+   * the current state. Returns the function that stops it.
+   */
+  onScreenChange(tabId: string, listener: (alternate: boolean) => void): () => void {
+    const buffer = this.entries.get(tabId)?.terminal.buffer;
+    if (!buffer) return () => {};
+    listener(buffer.active.type === "alternate");
+    const subscription = buffer.onBufferChange((active) => listener(active.type === "alternate"));
+    return () => subscription.dispose();
+  }
+
+  /** The text selected in the tab's terminal. */
+  selection(tabId: string): string {
+    return this.entries.get(tabId)?.terminal.getSelection() ?? "";
   }
 
   write(tabId: string, data: string): void {
@@ -210,6 +284,23 @@ export class XtermTerminals implements Terminals {
     terminal.loadAddon(fit);
     terminal.loadAddon(new Unicode11Addon());
     terminal.unicode.activeVersion = "11";
+    const search = new SearchAddon({ highlightLimit: 2000 });
+    terminal.loadAddon(search);
+    const searchListeners = new Set<(result: SearchResult) => void>();
+    search.onDidChangeResults(({ resultIndex, resultCount }) => {
+      for (const listener of searchListeners) listener({ index: resultIndex, count: resultCount });
+    });
+    terminal.attachCustomKeyEventHandler((event) => {
+      const key = terminalKey(event, MAC);
+      if (key.kind === "pass") return true;
+      // every phase of a mapped key: else the keypress still types `\r`, and the IDE gets the ⌘ key
+      event.preventDefault();
+      if (event.type === "keydown") {
+        if (key.kind === "send") this.events.input(tabId, key.data);
+        else this.events.find(tabId);
+      }
+      return false;
+    });
     terminal.onData((data) => this.events.input(tabId, data));
     terminal.onResize(({ cols, rows }) => this.events.resize(tabId, cols, rows));
     terminal.onTitleChange((title) => this.events.title(tabId, title));
@@ -223,7 +314,7 @@ export class XtermTerminals implements Terminals {
     terminal.registerLinkProvider({
       provideLinks: (y, callback) => void this.links(tabId, terminal, y).then(callback, () => callback(undefined)),
     });
-    entry = { terminal, fit };
+    entry = { terminal, fit, search, searchListeners };
     this.entries.set(tabId, entry);
     return entry;
   }

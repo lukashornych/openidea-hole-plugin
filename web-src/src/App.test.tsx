@@ -2,6 +2,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type AppProps, type AppServices, type TerminalView } from "./App";
+import { NO_OPTIONS } from "./ui/FindBar";
 import type { Favourite } from "./favourites/model";
 import { defaultConfig } from "./protocol";
 import { type Pty, SessionManager, type StartServices, type Terminals } from "./session/manager";
@@ -15,7 +16,65 @@ const terminals: Terminals & TerminalView = {
   size: () => ({ cols: 80, rows: 24 }),
   attach() {},
   focus() {},
+  selection: () => "",
+  find() {},
+  clearSearch() {},
+  onSearchResults: () => () => {},
+  onScreenChange: () => () => {},
 };
+
+/**
+ * Terminals that record the find bar's calls, report results through its listeners and, unlike the no-op default,
+ * move the keyboard focus (to a stand-in element per tab), so a test sees who holds it.
+ */
+function findTerminals(selection = "") {
+  const listeners = new Set<(result: { index: number; count: number }) => void>();
+  const screens = new Set<(alternate: boolean) => void>();
+  const stand: Record<string, HTMLElement> = {};
+  const view = {
+    ...terminals,
+    selection: vi.fn((_tabId: string) => selection),
+    find: vi.fn(),
+    clearSearch: vi.fn(),
+    onSearchResults: (_tabId: string, listener: (result: { index: number; count: number }) => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    focus: vi.fn((tabId: string) => {
+      stand[tabId] ??= Object.assign(document.createElement("textarea"), { className: `stand-${tabId}` });
+      document.body.append(stand[tabId]);
+      stand[tabId].focus();
+    }),
+    onScreenChange: (_tabId: string, listener: (alternate: boolean) => void) => {
+      screens.add(listener);
+      listener(false);
+      return () => void screens.delete(listener);
+    },
+    report: (index: number, count: number) => act(() => listeners.forEach((l) => l({ index, count }))),
+    screen: (alternate: boolean) => act(() => screens.forEach((l) => l(alternate))),
+    focused: (tabId: string) => document.activeElement === stand[tabId],
+  };
+  return view;
+}
+
+function findField(): HTMLInputElement | null {
+  return document.querySelector<HTMLInputElement>(".find-bar input");
+}
+
+function type(input: HTMLInputElement, value: string) {
+  act(() => {
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+function key(target: Element, init: KeyboardEventInit): KeyboardEvent {
+  const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+  return event;
+}
 
 const pty: Pty = { spawn: () => true, input() {}, resize() {}, kill() {} };
 
@@ -333,5 +392,215 @@ describe("App", () => {
     expect(titles()).toEqual([1, 1]);
     expect(root.querySelector(".split.row")).not.toBeNull();
     expect(manager.views().map((t) => t.id)).toEqual([first, second]);
+  });
+  describe("find in terminal", () => {
+    it("opens for ⌘F with the field focused and the query from a one-line selection", async () => {
+      await manager.start(defaultConfig(), "agent");
+      const view = findTerminals("  needle  ");
+      const tabId = manager.views()[0].id;
+      act(() => {
+        render(<App {...props} terminals={view} />, root);
+      });
+      expect(findField()).toBeNull();
+      act(() => {
+        render(<App {...props} terminals={view} findRequest={{ tabId }} />, root);
+      });
+      expect(document.activeElement).toBe(findField());
+      expect(findField()!.value).toBe("needle");
+      expect(view.find).toHaveBeenLastCalledWith(tabId, "needle", NO_OPTIONS, "next");
+      // ⌘F again with the bar open: the current match the search selected does not become the query
+      view.selection.mockReturnValue("other");
+      view.focus(tabId);
+      act(() => {
+        render(<App {...props} terminals={view} findRequest={{ tabId }} />, root);
+      });
+      expect(findField()!.value).toBe("needle");
+      expect(document.activeElement).toBe(findField());
+    });
+
+    it("does not take a selection of several lines as the query", async () => {
+      await manager.start(defaultConfig(), "agent");
+      const view = findTerminals("one\ntwo");
+      act(() => {
+        render(<App {...props} terminals={view} findRequest={{ tabId: manager.views()[0].id }} />, root);
+      });
+      expect(findField()!.value).toBe("");
+      expect(view.find).not.toHaveBeenCalled();
+    });
+
+    it("searches while typing, steps with Enter, F3 and the buttons, counts and toggles the options", async () => {
+      await manager.start(defaultConfig(), "agent");
+      const view = findTerminals();
+      const tabId = manager.views()[0].id;
+      act(() => {
+        render(<App {...props} terminals={view} findRequest={{ tabId }} />, root);
+      });
+      const field = findField()!;
+      type(field, "err");
+      expect(view.find).toHaveBeenLastCalledWith(tabId, "err", NO_OPTIONS, "next");
+      view.report(-1, 4);
+      expect(root.querySelector(".find-count")?.textContent).toBe("4+");
+      view.report(2, 12);
+      expect(root.querySelector(".find-count")?.textContent).toBe("3/12");
+      expect(key(field, { key: "Enter" }).defaultPrevented).toBe(true);
+      expect(view.find).toHaveBeenLastCalledWith(tabId, "err", NO_OPTIONS, "next");
+      key(field, { key: "Enter", shiftKey: true });
+      expect(view.find).toHaveBeenLastCalledWith(tabId, "err", NO_OPTIONS, "previous");
+      expect(key(field, { key: "F3", shiftKey: true }).defaultPrevented).toBe(true);
+      expect(view.find).toHaveBeenLastCalledWith(tabId, "err", NO_OPTIONS, "previous");
+      const primary = navigator.platform.startsWith("Mac") ? { metaKey: true } : { ctrlKey: true };
+      expect(key(field, { key: "g", ...primary }).defaultPrevented).toBe(true);
+      expect(view.find).toHaveBeenLastCalledWith(tabId, "err", NO_OPTIONS, "next");
+      // the primary key with F selects the query again
+      field.setSelectionRange(1, 1);
+      expect(key(field, { key: "f", ...primary }).defaultPrevented).toBe(true);
+      expect([field.selectionStart, field.selectionEnd]).toEqual([0, 3]);
+      act(() => button(root, "Next Occurrence").click());
+      expect(view.find).toHaveBeenLastCalledWith(tabId, "err", NO_OPTIONS, "next");
+      act(() => button(root, "Previous Occurrence").click());
+      expect(view.find).toHaveBeenLastCalledWith(tabId, "err", NO_OPTIONS, "previous");
+      // ⌥C types `ç` on macOS: the physical key decides
+      expect(key(field, { key: "ç", code: "KeyC", altKey: true }).defaultPrevented).toBe(true);
+      expect(view.find).toHaveBeenLastCalledWith(tabId, "err", { ...NO_OPTIONS, caseSensitive: true }, "next");
+      expect(button(root, "Match Case").getAttribute("aria-pressed")).toBe("true");
+      act(() => button(root, "Regex").click());
+      expect(view.find).toHaveBeenLastCalledWith(tabId, "err", { ...NO_OPTIONS, caseSensitive: true, regex: true }, "next");
+      key(field, { key: "w", code: "KeyW", altKey: true });
+      expect(view.find).toHaveBeenLastCalledWith(tabId, "err", { caseSensitive: true, wholeWord: true, regex: true }, "next");
+      view.report(-1, 0);
+      expect(root.querySelector(".find-count")?.textContent).toBe("0 results");
+      expect(field.classList.contains("invalid")).toBe(true);
+      expect(button(root, "Next Occurrence").disabled).toBe(true);
+      view.clearSearch.mockClear();
+      type(field, "");
+      expect(view.clearSearch).toHaveBeenCalledWith(tabId);
+      expect(root.querySelector(".find-count")?.textContent).toBe("");
+    });
+
+    it("closes on Escape, which goes no further, and gives the keys back to the terminal", async () => {
+      await manager.start(defaultConfig(), "agent");
+      const view = findTerminals("needle");
+      const tabId = manager.views()[0].id;
+      act(() => {
+        render(<App {...props} terminals={view} findRequest={{ tabId }} />, root);
+      });
+      const reached = vi.fn();
+      root.addEventListener("keydown", reached);
+      view.clearSearch.mockClear();
+      expect(key(findField()!, { key: "Escape" }).defaultPrevented).toBe(true);
+      expect(reached).not.toHaveBeenCalled();
+      expect(findField()).toBeNull();
+      expect(view.clearSearch).toHaveBeenCalledWith(tabId);
+      expect(view.focused(tabId)).toBe(true);
+    });
+
+    it("opens from the tab's context menu in its pane, which shows the tab, and the field keeps the focus", async () => {
+      let n = 0;
+      const services = (manager as unknown as { services: StartServices }).services;
+      const prepare = services.prepare;
+      services.prepare = async (...args) => ({ ...(await prepare(...args))!, instanceId: `r8tq2${++n}` });
+      await manager.start(defaultConfig(), "agent");
+      await manager.start(defaultConfig(), "agent");
+      const [first] = manager.views().map((t) => t.id);
+      const view = findTerminals();
+      act(() => {
+        render(<App {...props} terminals={view} />, root);
+      });
+      act(() => {
+        root.querySelectorAll<HTMLElement>(".tab")[0].dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+      });
+      act(() => {
+        button(root, "Find in Terminal").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      });
+      expect(manager.selected()).toBe(first);
+      const field = findField()!;
+      expect(field.closest(".tab-body")?.hasAttribute("hidden")).toBe(false);
+      expect(document.activeElement).toBe(field);
+      // switching the pane's tab closes it and clears the highlights
+      view.clearSearch.mockClear();
+      act(() => root.querySelectorAll<HTMLElement>(".tab")[1].click());
+      expect(findField()).toBeNull();
+      expect(view.clearSearch).toHaveBeenCalledWith(first);
+    });
+
+    it("keeps the focus in the field through a layout change", async () => {
+      let n = 0;
+      const services = (manager as unknown as { services: StartServices }).services;
+      const prepare = services.prepare;
+      services.prepare = async (...args) => ({ ...(await prepare(...args))!, instanceId: `r8tq2${++n}` });
+      await manager.start(defaultConfig(), "agent");
+      await manager.start(defaultConfig(), "agent");
+      const [first, second] = manager.views().map((t) => t.id);
+      const view = findTerminals();
+      act(() => {
+        render(<App {...props} terminals={view} findRequest={{ tabId: second }} />, root);
+      });
+      expect(document.activeElement).toBe(findField());
+      const before = findField();
+      // the other tab split off into a pane of its own: new pane elements, the same selected tab
+      act(() => {
+        root.querySelectorAll<HTMLElement>(".tab")[0].dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+      });
+      act(() => {
+        button(root, "Split Right").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      });
+      expect(root.querySelectorAll(".pane")).toHaveLength(2);
+      expect(findField()).not.toBeNull();
+      expect(findField()).not.toBe(before);
+      expect(document.activeElement).toBe(findField());
+      expect(view.focused(first)).toBe(false);
+      expect(view.focused(second)).toBe(false);
+    });
+
+    it("closes when its program restarts, and gives the keys back to the terminal", async () => {
+      const list = vi.fn(() => Promise.resolve([instance("r8tq2c", "running")]));
+      manager = new SessionManager(
+        (manager as unknown as { services: StartServices }).services,
+        pty,
+        new MetadataPoller(list, 10, 10),
+        terminals,
+      );
+      await manager.start(defaultConfig(), "agent");
+      await new Promise((r) => setTimeout(r, 30));
+      const tabId = manager.views()[0].id;
+      expect(manager.views()[0].state).toBe("running");
+      const view = findTerminals();
+      act(() => {
+        render(<App {...props} manager={manager} terminals={view} findRequest={{ tabId }} />, root);
+      });
+      expect(document.activeElement).toBe(findField());
+      act(() => {
+        manager.restart(tabId);
+      });
+      await act(() => new Promise((r) => setTimeout(r)));
+      expect(manager.views()[0].state).toBe("starting");
+      expect(findField()).toBeNull();
+      expect(view.focused(tabId)).toBe(true);
+    });
+
+    it("says it searches only the screen while the program draws in the alternate screen", async () => {
+      await manager.start(defaultConfig(), "agent");
+      const view = findTerminals();
+      act(() => {
+        render(<App {...props} terminals={view} findRequest={{ tabId: manager.views()[0].id }} />, root);
+      });
+      expect(root.querySelector(".find-note")).toBeNull();
+      view.screen(true);
+      expect(root.querySelector(".find-note")?.textContent).toBe("Only the visible screen: the program keeps its history itself");
+      view.screen(false);
+      expect(root.querySelector(".find-note")).toBeNull();
+    });
+
+    it("closes when its tab closes", async () => {
+      await manager.start(defaultConfig(), "agent");
+      const view = findTerminals();
+      const tabId = manager.views()[0].id;
+      act(() => {
+        render(<App {...props} terminals={view} findRequest={{ tabId }} />, root);
+      });
+      expect(findField()).not.toBeNull();
+      act(() => manager.close(tabId));
+      expect(findField()).toBeNull();
+    });
   });
 });
