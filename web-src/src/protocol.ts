@@ -80,6 +80,7 @@ export type Request =
   | { type: "settingsFile"; scope: Scope; projectDirectory: string }
   | { type: "createSettingsFile"; scope: Scope; projectDirectory: string }
   | { type: "openFile"; path: string; line?: number; column?: number }
+  | { type: "openUrl"; url: string }
   | { type: "copyFromSandbox"; text: string; title: string }
   | { type: "copyTooLarge"; title: string }
   | { type: "pasteImage"; instanceId: string; name: string; data: string }

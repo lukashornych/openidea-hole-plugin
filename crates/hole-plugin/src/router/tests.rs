@@ -509,6 +509,62 @@ fn without_project_read_the_start_goes_on_without_resolving() {
 }
 
 #[test]
+fn open_url_opens_only_web_links_in_the_browser() {
+    let host = host();
+    let hole = FakeHole::install();
+    let reply = ask(
+        &hole,
+        r#"{"hole": 1, "kind": "request", "id": "1", "type": "openUrl", "url": "https://example.com/a?b=1"}"#,
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    for url in [
+        "file:///etc/hosts",
+        "javascript:alert(1)",
+        "https://example.com/a b",
+        r"https://example.com/\u001b]",
+    ] {
+        let refused = ask(
+            &hole,
+            &format!(
+                r#"{{"hole": 1, "kind": "request", "id": "2", "type": "openUrl", "url": "{url}"}}"#
+            ),
+        );
+        assert_eq!(refused["ok"], false, "{url}: {refused}");
+    }
+    let long = format!("https://example.com/{}", "a".repeat(2_048));
+    let refused = ask(
+        &hole,
+        &format!(
+            r#"{{"hole": 1, "kind": "request", "id": "3", "type": "openUrl", "url": "{long}"}}"#
+        ),
+    );
+    assert_eq!(refused["ok"], false);
+    assert_eq!(host.opened_urls(), vec!["https://example.com/a?b=1"]);
+    assert!(host.notifications().is_empty());
+}
+
+#[test]
+fn a_link_the_browser_does_not_take_is_copied_without_being_shown() {
+    // the mock refuses an upper-case scheme the plugin accepts: the IDE failing to open the browser
+    let url = "HTTPS://example.com/login?token=t0k3n";
+    let request = format!(
+        r#"{{"hole": 1, "kind": "request", "id": "1", "type": "openUrl", "url": "{url}"}}"#
+    );
+    let host = MockHost::install().with_capabilities(&["clipboard"]);
+    let hole = FakeHole::install();
+    assert_eq!(ask(&hole, &request)["ok"], true);
+    assert_eq!(host.clipboard().as_deref(), Some(url));
+    let notification = &host.notifications()[0];
+    assert_eq!(notification.title, "Link not opened");
+    assert!(!notification.body.contains("t0k3n"));
+
+    let host = MockHost::install().with_capabilities(&[]);
+    assert_eq!(ask(&hole, &request)["ok"], true);
+    assert_eq!(host.clipboard(), None);
+    assert!(!host.notifications()[0].body.contains("t0k3n"));
+}
+
+#[test]
 fn notify_shows_the_pages_notification() {
     let host = host();
     let hole = FakeHole::install();

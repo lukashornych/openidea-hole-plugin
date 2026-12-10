@@ -48,8 +48,8 @@ for the sandbox's network access.
   blocked, Add for the sandbox only or also saved to the global or project settings, Remove.
 - **Libraries dialog**: the libraries of both settings files, of this start and of the profile; Add, Edit, Remove.
 - **In the terminal**: text a program copies with OSC 52 lands on the clipboard; file paths (also those Claude Code
-  wraps) are links that open the file; an image pasted with `Cmd+V` / `Ctrl+V` is saved for the sandbox and its path
-  typed in.
+  wraps) are links that open the file, and web links open in the browser; an image pasted with `Cmd+V` / `Ctrl+V` is
+  saved for the sandbox and its path typed in.
 - **Agent sessions** (Claude Code and Codex, Hole 2.8.0+, opt-in): the project's sessions are offered when a sandbox
   starts, and a Restart continues the session the sandbox was running.
 
@@ -74,7 +74,7 @@ OpenIDEA asks you to grant each capability at installation. Optional ones can be
 | Run `hole` (`process:hole`) | yes | Runs Hole: `hole start` in the tool window's terminals and `hole list`, `hole settings`, `hole modify` and `hole version` to show and change the sandboxes. Without it the plugin cannot do anything. |
 | Read the project (`project.read`) | yes | Reads the project's root folder: a sandbox starts there, and its Hole settings are checked for that folder before the start. |
 | Open files (`process:xdg-open` on Linux, `process:open` on macOS) | no | Opens Hole's settings files outside the project, and files named in a sandbox's output, in the system editor. Without it the path is copied to the clipboard. |
-| Clipboard (`clipboard`) | no | Copies the instance ID, text a sandbox copies (OSC 52), and the path of a file it cannot open. |
+| Clipboard (`clipboard`) | no | Copies the instance ID, text a sandbox copies (OSC 52), and the path of a file or the link it cannot open. |
 | Storage (`storage`) | yes | Keeps the favourites, the recent external folders a favourite started in, and the answers to the plugin's questions. |
 | Read `~/.hole` (`fs.read:~/.hole`) | no | Reads Hole's global settings file for the profile names the New Sandbox dialog suggests and for the Network and Libraries dialogs. |
 | Write `~/.hole` (`fs.write:~/.hole`) | no | Saves network entries and libraries you add or remove in the Network and Libraries dialogs to Hole's global settings file. |

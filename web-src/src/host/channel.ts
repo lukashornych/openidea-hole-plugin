@@ -38,6 +38,7 @@ export const REQUEST_TIMEOUT_MS = {
   // `hole settings create` and `get` inside a task
   createSettingsFile: 70_000,
   openFile: 15_000,
+  openUrl: 10_000,
   copyFromSandbox: 10_000,
   copyTooLarge: 10_000,
   pasteImage: 30_000,

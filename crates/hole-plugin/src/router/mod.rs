@@ -70,6 +70,7 @@ fn answer<R: CliRunner>(runner: impl Fn(Duration) -> R, message: RequestMessage)
         Request::OpenFile { path, line, column } => {
             terminal::open_file(&runner, id, path, line, column)
         }
+        Request::OpenUrl { url } => terminal::open_url(id, url),
         Request::CopyFromSandbox { text, title } => terminal::copy_from_sandbox(id, text, title),
         Request::CopyTooLarge { title } => terminal::copy_too_large(id, title),
         Request::PasteImage {

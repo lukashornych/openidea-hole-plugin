@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use hole_core::cli::CliRunner;
-use openidea_plugin::host;
+use openidea_plugin::{NotificationLevel, host};
 
 use super::project_root;
 use crate::host_runner::CALL_BUDGET;
@@ -25,6 +25,36 @@ pub(super) fn open_file<R: CliRunner>(
         column.unwrap_or(1),
     );
     reply(id, &OpenFileReply { opened })
+}
+
+/// Longer URLs are not opened (the page links none either).
+const MAX_URL_LENGTH: usize = 2_048;
+
+pub(super) fn open_url(id: &str, url: String) -> String {
+    let lower = url.to_ascii_lowercase();
+    let web = (lower.starts_with("https://") || lower.starts_with("http://"))
+        && url.len() <= MAX_URL_LENGTH
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control());
+    if !web {
+        return error_reply(id, "only an http(s) URL is opened");
+    }
+    if host::open_url(&url).is_err() {
+        // the URL is not shown: a sign-in link may carry a token
+        if host::copy_to_clipboard(&url).is_ok() {
+            host::notify(
+                NotificationLevel::Info,
+                "Link not opened",
+                "Copied the link; open it in your browser.",
+            );
+        } else {
+            host::notify(
+                NotificationLevel::Warning,
+                "Link not opened",
+                "The browser could not be opened and the plugin may not copy the link.",
+            );
+        }
+    }
+    reply(id, &Empty {})
 }
 
 pub(super) fn path_states(id: &str, paths: Vec<String>) -> String {

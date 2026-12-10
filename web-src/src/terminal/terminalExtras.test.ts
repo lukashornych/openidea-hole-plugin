@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LIMIT, osc52 } from "./osc52";
 import { PathScanner, resolvePath } from "./pathLinks";
+import { isWebUrl, MAX_URL_LENGTH, scanUrls } from "./urlLinks";
 
 const COLUMNS = 60;
 
@@ -146,5 +147,44 @@ describe("image paste", () => {
     expect(imageOf(data)).toBe(png);
     expect(imageOf({ items: [] } as unknown as DataTransfer)).toBeUndefined();
     expect(imageOf(null)).toBeUndefined();
+  });
+});
+
+describe("web links", () => {
+  const urls = (line: string) => scanUrls(line).map((c) => [line.slice(c.start, c.end), c.url]);
+
+  it("finds http and https URLs with their path, query and fragment", () => {
+    const line = "See https://example.com/docs/a_b-c?x=1&y=%20#top and http://localhost:8080/login now";
+    expect(urls(line)).toEqual([
+      ["https://example.com/docs/a_b-c?x=1&y=%20#top", "https://example.com/docs/a_b-c?x=1&y=%20#top"],
+      ["http://localhost:8080/login", "http://localhost:8080/login"],
+    ]);
+  });
+
+  it("leaves out the punctuation of the sentence and a bracket the URL does not open", () => {
+    expect(urls("Open https://example.com/a.").map((u) => u[1])).toEqual(["https://example.com/a"]);
+    expect(urls("(see https://example.com/a), then").map((u) => u[1])).toEqual(["https://example.com/a"]);
+    expect(urls("https://en.wikipedia.org/wiki/Hole_(disambiguation)").map((u) => u[1])).toEqual([
+      "https://en.wikipedia.org/wiki/Hole_(disambiguation)",
+    ]);
+    expect(urls("**https://example.com/x**").map((u) => u[1])).toEqual(["https://example.com/x"]);
+    expect(urls('"https://example.com/q" or <https://example.com/r>').map((u) => u[1])).toEqual([
+      "https://example.com/q",
+      "https://example.com/r",
+    ]);
+  });
+
+  it("stops at a table border and ignores other schemes and a bare scheme", () => {
+    expect(urls("│ https://example.com/a │ b │").map((u) => u[1])).toEqual(["https://example.com/a"]);
+    expect(urls("ftp://example.com file:///tmp/x https:// mailto:a@example.com")).toEqual([]);
+  });
+
+  it("accepts only http(s) URLs without whitespace up to the limit", () => {
+    expect(isWebUrl("https://example.com/a")).toBe(true);
+    expect(isWebUrl("HTTP://example.com")).toBe(true);
+    expect(isWebUrl("file:///etc/passwd")).toBe(false);
+    expect(isWebUrl("javascript:alert(1)")).toBe(false);
+    expect(isWebUrl("https://example.com/a b")).toBe(false);
+    expect(isWebUrl(`https://example.com/${"a".repeat(MAX_URL_LENGTH)}`)).toBe(false);
   });
 });

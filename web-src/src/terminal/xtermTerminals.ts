@@ -10,6 +10,7 @@ import type { Terminals } from "../session/manager";
 import { imageOf } from "./imagePaste";
 import { osc52 } from "./osc52";
 import { PathScanner, resolvePath } from "./pathLinks";
+import { isWebUrl, scanUrls } from "./urlLinks";
 
 /** What a terminal reports to the tab. */
 export interface TerminalEvents {
@@ -26,6 +27,8 @@ export interface TerminalEvents {
   /** What absolute paths are: `file`, `directory` or null (missing, or the plugin may not look). */
   pathStates(paths: string[]): Promise<(string | null)[]>;
   openPath(path: string, line?: number, column?: number): void;
+  /** A web link was clicked: a URL in the output or the target of an OSC 8 hyperlink. */
+  openUrl(url: string): void;
 }
 
 /** How many logical lines before a line its link scan reads: a path wrapped in a table cell may span many. */
@@ -98,13 +101,25 @@ export class XtermTerminals implements Terminals {
     return this.entries.get(tabId)?.terminal.modes.bracketedPasteMode ?? false;
   }
 
-  /** The links of buffer line `y` (1-based): existing files and directories, wrapped paths joined. */
+  /** The links of buffer line `y` (1-based): web URLs, existing files and directories, wrapped paths joined. */
   private async links(tabId: string, terminal: Terminal, y: number): Promise<ILink[] | undefined> {
-    const directory = this.events.projectDirectory(tabId);
-    if (!directory) return undefined;
     const buffer = terminal.buffer.active;
     const current = logicalLine(buffer, y - 1);
     if (!current) return undefined;
+    const at = (offset: number) => {
+      const cell = current.cells[Math.min(offset, current.cells.length - 1)] ?? { row: 0, col: 0 };
+      return { x: cell.col + 1, y: current.startRow + cell.row + 1 };
+    };
+    const urls = scanUrls(current.text);
+    const links: ILink[] = urls.map((u) => ({
+      range: { start: at(u.start), end: at(u.end - 1) },
+      text: u.url,
+      decorations: { underline: true, pointerCursor: true },
+      activate: () => this.events.openUrl(u.url),
+    }));
+    const inUrl = (start: number, end: number) => urls.some((u) => start < u.end && end > u.start);
+    const directory = this.events.projectDirectory(tabId);
+    if (!directory) return links.length ? links : undefined;
     // the scanner reads the lines before, so a wrapped path's first part is known
     const before: LogicalLine[] = [];
     let row = current.startRow - 1;
@@ -116,21 +131,18 @@ export class XtermTerminals implements Terminals {
     }
     const scanner = new PathScanner(() => terminal.cols);
     for (const line of before) scanner.scan(line.text, line.column);
-    const candidates = scanner.scan(current.text, current.column);
-    if (!candidates.length) return undefined;
+    // a part of a URL is no path
+    const candidates = scanner.scan(current.text, current.column).filter((c) => !inUrl(c.start, c.end));
+    if (!candidates.length) return links.length ? links : undefined;
     const paths = candidates.map((c) => resolvePath(c.path, directory));
-    const states = await this.events.pathStates(paths);
+    // the web links stay when the plugin does not answer
+    const states = await this.events.pathStates(paths).catch(() => paths.map(() => null));
     // a joined path that is a file wins over the token's own candidate at the same place
     const joinedStarts = new Set(candidates.filter((c, i) => c.joined && states[i] === "file").map((c) => c.start));
-    const links: ILink[] = [];
     candidates.forEach((candidate, i) => {
       const state = states[i];
       if (!state || (candidate.joined && state !== "file")) return;
       if (!candidate.joined && joinedStarts.has(candidate.start)) return;
-      const at = (offset: number) => {
-        const cell = current.cells[Math.min(offset, current.cells.length - 1)] ?? { row: 0, col: 0 };
-        return { x: cell.col + 1, y: current.startRow + cell.row + 1 };
-      };
       links.push({
         range: { start: at(candidate.start), end: at(Math.max(candidate.start, candidate.end - 1)) },
         text: current.text.slice(candidate.start, candidate.end),
@@ -185,6 +197,14 @@ export class XtermTerminals implements Terminals {
       fontSize: parseInt(cssVariable("--openidea-font-size", "13px"), 10) || 13,
       scrollback: 10_000,
       theme: theme(),
+      // OSC 8 hyperlinks: xterm.js's own handler would ask with `confirm` and call `window.open`, which the web
+      // view does not turn into a browser window
+      linkHandler: {
+        activate: (_event, text) => {
+          if (isWebUrl(text)) this.events.openUrl(text);
+        },
+        allowNonHttpProtocols: false,
+      },
     });
     const fit = new FitAddon();
     terminal.loadAddon(fit);

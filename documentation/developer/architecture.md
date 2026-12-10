@@ -124,6 +124,7 @@ both test suites parse the fixtures in `tests/protocol/`, so the definitions can
 | `settingsFile` | `scope: global \| project`, `projectDirectory` | `file: { path, exists }`; a failure is notified |
 | `createSettingsFile` | as `settingsFile` (inside a task) | as `settingsFile`, the file existing |
 | `openFile` | `path` | `opened: editor \| external \| copied \| no` (`files.rs`: only absolute paths; a project file → editor, never the system opener; else `xdg-open`, `open -t`; else the path to the clipboard) |
+| `openUrl` | `url` | — (an error for anything but an `http(s)` URL without whitespace, at most 2,048 characters; `host::open_url`, else the link to the clipboard) |
 | `copy` | `text` | — (an error without the `clipboard` permission) |
 | `worktrees` | — | `projectRoot`, `worktrees` (not prunable) |
 | `formChecks` | `config` | the form's facts (`forms.rs`): resolved directory and whether it is one (null: may not look), the settings files, missing libraries, agents, profiles (read from the settings files the plugin may read), `dockerBySettings` |
@@ -248,8 +249,8 @@ project with many large transcripts lists fewer sessions instead of crashing the
 | `host/runtime.ts` | wiring: channel, PTY client, poller, session manager |
 | `terminal/ptyEnvironment.ts` | the variable names a PTY program gets (`printenv` once in a PTY) |
 | `terminal/ptyClient.ts` | the PTY bridge: spawn within the host's limits, ack every chunk on receipt, paced input, a `pty-kill` after any `pty-error` |
-| `terminal/xtermTerminals.ts` | one xterm.js terminal per tab (fit, Unicode 11, IDE theme, the OSC 52 handler, the link provider, the `paste` listener); the only module the tests do not cover |
-| `terminal/osc52.ts`, `terminal/pathLinks.ts`, `terminal/imagePaste.ts` | OSC 52 payloads; path candidates with the wrapped-path joining (a port of the IntelliJ `SandboxPathFilter`); the pasted image and what is typed |
+| `terminal/xtermTerminals.ts` | one xterm.js terminal per tab (fit, Unicode 11, IDE theme, the OSC 52 handler, the link provider, the OSC 8 link handler, the `paste` listener); the only module the tests do not cover |
+| `terminal/osc52.ts`, `terminal/pathLinks.ts`, `terminal/urlLinks.ts`, `terminal/imagePaste.ts` | OSC 52 payloads; path candidates with the wrapped-path joining (a port of the IntelliJ `SandboxPathFilter`); web URLs; the pasted image and what is typed |
 | `session/poller.ts` | one `list` per round for all tabs, 1 s while an instance is unseen or starting, 10 s otherwise, never overlapping |
 | `session/manager.ts` | the tabs and their lifecycle (below), selection with `TabHistory` |
 | `session/presentation.ts` | tab title, tooltip, restart question |

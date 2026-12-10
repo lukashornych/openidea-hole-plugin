@@ -88,6 +88,9 @@ describe("protocol", () => {
     });
     expect((parseReply(fixture("checkout-reply.json")) as unknown as CheckoutReply).checkout).toBe("externalWorktree");
     expect((parseReply(fixture("open-file-reply.json")) as unknown as OpenFileReply).opened).toBe("copied");
+    expect(request("8", { type: "openUrl", url: "https://example.com/docs?page=2#top" })).toEqual(
+      fixture("open-url-request.json"),
+    );
   });
 
   it("reads the probe reply", () => {

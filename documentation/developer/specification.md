@@ -672,6 +672,19 @@ Other layouts (a path split across columns, other programs' own wrapping) are no
 > path whose parts span more lines than that is not joined. Columns count screen cells (a wide character takes two).
 > The continuation also keeps its own link when it is an existing path and the joined one is not a file.
 
+### Web links
+
+An `http://` or `https://` URL in the sandbox output is a link that opens in the default browser, and so is the target
+of an OSC 8 hyperlink a program prints (only an `http(s)` target; other schemes do nothing). A URL ends at whitespace,
+a quote, an angle bracket or a table border; a trailing full stop, comma, colon, `!`, `?`, `*` and a closing bracket
+the URL does not open are left out. A path inside a URL is never a file link. A URL the program broke over lines
+itself is linked up to the break only; URLs over 2,048 characters are not linked. When the IDE cannot open the browser
+the link is copied to the clipboard instead, and a notification says so without showing it (a sign-in link may carry
+a token).
+
+> **OpenIDEA:** a click on a link in the web view cannot open a browser window itself (`window.open`, xterm.js's
+> default for OSC 8); the page asks the plugin code, which calls `host::open_url`.
+
 ### Opening files
 
 A file inside the IDE project (a project settings file, a linked path) opens in an IDE editor tab. A file outside it

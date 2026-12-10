@@ -43,6 +43,7 @@ const terminals = new XtermTerminals({
   },
   pathStates: (paths) => pluginClient?.pathStates(paths) ?? Promise.resolve(paths.map(() => null)),
   openPath: (path, line, column) => void pluginClient?.openFile(path, line, column),
+  openUrl: (url) => void pluginClient?.openUrl(url),
 });
 
 /** Saves a pasted image into the sandbox's paste folder and types its path in the sandbox. */

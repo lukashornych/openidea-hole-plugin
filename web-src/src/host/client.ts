@@ -146,6 +146,10 @@ export class PluginClient {
     await this.channel.request({ type: "openFile", path, line, column });
   }
 
+  async openUrl(url: string): Promise<void> {
+    await this.channel.request({ type: "openUrl", url });
+  }
+
   copyFromSandbox(text: string, title: string): void {
     this.channel.request({ type: "copyFromSandbox", text, title }).catch(() => {});
   }

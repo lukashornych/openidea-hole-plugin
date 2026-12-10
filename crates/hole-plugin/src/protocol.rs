@@ -98,6 +98,9 @@ pub enum Request {
         #[serde(default)]
         column: Option<u32>,
     },
+    /// Opens a web link of the sandbox output in the browser, otherwise copies it. Reply: no payload; an error
+    /// for anything but an `http(s)` URL.
+    OpenUrl { url: String },
     /// A program in a sandbox wrote text to the clipboard (OSC 52). Reply: no payload; the status bar says
     /// what happened.
     CopyFromSandbox { text: String, title: String },
@@ -788,6 +791,15 @@ mod tests {
 
     #[test]
     fn header_fixtures() {
+        assert_eq!(
+            parse_incoming(&fixture("open-url-request.json")),
+            Incoming::Request(RequestMessage {
+                id: "8".into(),
+                request: Request::OpenUrl {
+                    url: "https://example.com/docs?page=2#top".into()
+                }
+            })
+        );
         assert_eq!(
             parse_incoming(&fixture("settings-file-request.json")),
             Incoming::Request(RequestMessage {
