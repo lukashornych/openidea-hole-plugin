@@ -1,9 +1,15 @@
 {
   "$schema": "https://raw.githubusercontent.com/lukashornych/hole/main/assets/schema/settings.schema.json",
   "libraries": {
-    "$OSS_PROJECT_PATH/jetbrains-ide-hole-plugin": "$OSS_PROJECT_PATH/jetbrains-ide-hole-plugin",
+    "$OSS_PROJECT_PATH/jetbrains-ide-hole-plugin": {
+      "path": "$OSS_PROJECT_PATH/jetbrains-ide-hole-plugin",
+      "readwrite": true
+    },
     "$OSS_PROJECT_PATH/openidea": "$OSS_PROJECT_PATH/openidea",
-    "$OSS_PROJECT_PATH/hole": "$OSS_PROJECT_PATH/hole"
+    "$OSS_PROJECT_PATH/hole": {
+      "path": "$OSS_PROJECT_PATH/hole",
+      "readwrite": true
+    }
   },
   "dependencies": ["build-essential", "pkg-config", "ca-certificates", "curl", "xz-utils", "git", "cmake", "clang"],
   "hooks": {
