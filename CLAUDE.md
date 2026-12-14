@@ -16,16 +16,25 @@ git tag `v0.1.58`, plugin API `^1.21`); the tool window and dialogs are a Vite +
 
 ### Sibling checkouts
 
-`$OSS_PROJECT_PATH` holds this repository and three siblings, mounted read-only in the Hole sandbox
-(`.hole/settings.json`):
+`$OSS_PROJECT_PATH` holds this repository and three siblings, mounted in the Hole sandbox (`.hole/settings.json`):
 
-- `$OSS_PROJECT_PATH/jetbrains-ide-hole-plugin` — the IntelliJ plugin, **the reference implementation**: behaviour,
-  algorithms, tests, the fake `hole`. Read-only.
+- `$OSS_PROJECT_PATH/jetbrains-ide-hole-plugin` — the IntelliJ plugin, the **sibling** of this one: the same
+  behaviour on another platform, developed together with it (see *Developing both plugins* below). Edit it only
+  through the `twin` skill.
 - `$OSS_PROJECT_PATH/openidea` — OpenIDEA sources: plugin reference (`plugins/README.md`), WIT, the Rust SDK. It
   follows `main`, which is ahead of the API this plugin targets: read them **at the tag**,
   `git -C "$OSS_PROJECT_PATH/openidea" show v0.1.58:<path>`. Function names differ between the WIT/README and the
   Rust SDK; the SDK source is what the code calls. Never modify it.
 - `$OSS_PROJECT_PATH/hole` — Hole sources; its README documents the CLI contract. Never modify it.
+
+### Developing both plugins
+
+Features and fixes are developed for both plugins with the `twin` skill (`.claude/skills/twin/`, identical in both
+repositories): it mirrors an analysis, a plan or a finished change into the sibling as business behaviour, plans both
+plugins at once, implements and reviews per plugin, and reports what is not in parity. What differs between the
+plugins, and why, is in [parity](documentation/developer/parity.md) (identical in both). Building the sibling needs the
+sandbox's `twin` Hole profile (`hole start claude:twin .`). Details:
+[guidelines — sibling plugin](documentation/developer/guidelines.md#sibling-plugin).
 
 ## Documentation
 

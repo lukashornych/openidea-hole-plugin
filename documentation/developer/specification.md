@@ -7,7 +7,8 @@ the IDE. It is a more convenient alternative to launching Hole manually in the b
 > **OpenIDEA:** this specification started as a copy of the IntelliJ plugin's
 > (`$OSS_PROJECT_PATH/jetbrains-ide-hole-plugin/documentation/developer/specification.md`). Everything not marked is
 > the same behaviour. A paragraph that differs is followed by a note like this one; a part that does not exist here is
-> replaced by a *Not in OpenIDEA* note. The platform facts behind the notes are in [platform](platform.md).
+> replaced by a *Not in OpenIDEA* note. The platform facts behind the notes are in [platform](platform.md). What one
+> plugin has and the other does not, and why, is listed in [parity](parity.md).
 >
 > Words of the IntelliJ text that stay: a *balloon* is an OpenIDEA notification, the *status bar* message is a status
 > bar item of the window, an *IDE editor* is an OpenIDEA editor tab, and *Settings › Tools › Hole* is the plugin's own

@@ -13,8 +13,8 @@ The pinned versions live in `scripts/versions.env` (`RUST_VERSION`, `NODE_VERSIO
   Without it `scripts/build.sh` builds but skips the check; Linux x64 can use the prebuilt
   `openidea-plugin-linux-x86_64.gz` of the OpenIDEA release instead.
 - **`OSS_PROJECT_PATH`** set to the directory holding this repository and its siblings
-  `jetbrains-ide-hole-plugin`, `openidea` and `hole` (the reference implementation and the sources the
-  documentation points to).
+  `jetbrains-ide-hole-plugin`, `openidea` and `hole` (the sibling plugin and the sources the documentation points
+  to).
 - **OS:** macOS or Linux.
 - **Hole** 2.6.0 or newer and a container runtime — only for trying the plugin in OpenIDEA and for the opt-in
   real-binary test. The regular tests need neither.
@@ -32,8 +32,10 @@ rest. It is idempotent and prints what it changed.
 
 `.hole/settings.json` prepares a sandbox started with `hole start claude .` in this repository:
 
-- the three sibling checkouts are mounted read-only at their own host paths, through `$OSS_PROJECT_PATH` — set it in
-  the shell that runs `hole start` (a missing sibling is skipped with a warning);
+- the three sibling checkouts are mounted at their own host paths, through `$OSS_PROJECT_PATH` — set it in the shell
+  that runs `hole start` (a missing sibling is skipped with a warning); `jetbrains-ide-hole-plugin` and `hole` are
+  read-write, `openidea` is read-only; the `twin` profile (`hole start claude:twin .`) adds what building the IntelliJ
+  plugin needs (see [guidelines — sibling plugin](guidelines.md#sibling-plugin));
 - `.hole/setup.d/*.sh` bake Rust, Node.js, pnpm, `openidea-plugin` and the SDK's git checkout into the image (the
   image build has the host's network; the scripts repeat the pinned versions, `scripts/check-versions.sh` compares
   them with `scripts/versions.env`);

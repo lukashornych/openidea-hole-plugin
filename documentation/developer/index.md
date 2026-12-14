@@ -16,7 +16,7 @@ the [Hole README](https://github.com/lukashornych/hole#readme).
    trying the plugin in OpenIDEA, developing inside a Hole sandbox
 1. [Specification](specification.md) — the behaviour of the plugin: every window, dialog, action and lifecycle
    rule. It is the source of truth for *what* the plugin does; paragraphs that differ from the IntelliJ plugin are
-   marked
+   marked, and [Parity](parity.md) lists what differs and why
 2. [Platform](platform.md) — the OpenIDEA facts the design depends on: web view, PTY bridge, limits, capabilities,
    what is not available, and the spike that measured them
 3. [Architecture](architecture.md) — who owns what (page, code, `hole-core`), the crates and their modules, the

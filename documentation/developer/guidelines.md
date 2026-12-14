@@ -120,6 +120,30 @@ analyses or other working notes that are not committed. Extended documentation b
   [development](development.md#tests).
 - Test data must be anonymised: no real user paths, user names or customer project names.
 
+## Sibling plugin
+
+The IntelliJ plugin (`jetbrains-ide-hole-plugin`) and the OpenIDEA plugin (`openidea-hole-plugin`) implement the same
+behaviour and share no code. Every feature or fix is considered for both:
+
+- **Specification.** Both `specification.md` keep the same chapters and the same shared text. A paragraph that holds
+  for one plugin only is followed by a platform note (`> **IntelliJ:** …` / `> **OpenIDEA:** …`). A section that only
+  compensates for something the other IDE does natively (a *platform-only* section) names that reason in its first
+  note and has no counterpart in the other specification.
+- **Parity ledger.** [parity](parity.md), identical in both repositories, lists every difference: business behaviour
+  still `missing` on one side (to port), behaviour the other IDE provides `native`ly, and what a platform makes
+  `impossible`. A change that adds or removes such a difference updates both copies in the same change.
+- **The `twin` skill** (`.claude/skills/twin/`, identical in both repositories) carries the business change — the
+  specification, the reasoning, the intent; never a code diff — into the sibling: `/twin analyze`, `/twin plan`,
+  `/twin port`, `/twin implement`, `/twin status`. An analysis is mirrored as an analysis, a plan as a plan, a finished
+  change as analysis + plan; implementation follows only an approved plan. Whoever edits the skill copies it to the
+  sibling.
+- **Sandbox.** Both repositories mount each other read-write. Building and testing the sibling needs its toolchain:
+  start the sandbox with the `twin` Hole profile of `.hole/settings.json` (`hole start claude:twin .`), which adds the
+  sibling's dependencies, setup hooks (referenced from the sibling, not copied) and network hosts. Its copied
+  `dependencies` and `network.allow` must follow the sibling's base settings; `/twin status` reports drift.
+- **Commits.** A change made for both plugins carries the trailer `Parity: <slug>` in both repositories; a port adds
+  `Ported-From: <repository>@<sha>`.
+
 ## Git workflow
 
 - `main`: released versions only — every push to `main` triggers the release workflow and publishes a GitHub
