@@ -12,14 +12,14 @@ Statuses:
 - `native` — the IDE provides it, the plugin builds nothing;
 - `impossible` — the platform does not allow it (the specification's platform note says why).
 
+Business behaviour both plugins have is not listed: porting a feature removes its row.
+
 Sections refer to `documentation/developer/specification.md` of the plugin that has the feature.
 
 ## Business behaviour not in both plugins
 
 | Feature | Specification | IntelliJ | OpenIDEA | Note |
 |---|---|---|---|---|
-| Send a selection to the agent | *Send a selection to the agent* | missing | yes | |
-| Send files to the agent | *Send files to the agent* | missing | yes | |
 | IDE commands *Hole: New Sandbox…* and *Hole: Start Favourite…* (Search Everywhere, Keymap) | *Hole tool window* (empty state) | missing | yes | |
 | Builtin agent variables (`hole start --env`, Hole 2.9.0) | *Hole communication* | yes | missing | `CLAUDE_CODE_DISABLE_MOUSE_CLICKS=1` for Claude: a clicked path is handled by the plugin's link, not Claude's side pane |
 
@@ -45,3 +45,5 @@ Behaviour one plugin builds because its platform lacks what the other IDE offers
 | Settings edits through IDE documents (undo, unsaved edits kept) | *Runtime network*, *Libraries* | yes | impossible | no document API for plugins |
 | Favourites shared through `.idea/hole.xml` and roamed by Settings Sync | *Edit Favourites dialog* | yes | impossible | plugin key-value storage only |
 | More than 8 sandboxes per IDE window | *Hole tool window* | yes | impossible | the IDE's limit of terminals per plugin and window |
+| *Send to Hole…* in the diff viewer (the side of the file on the disk) and in the Changes view | *Send from the diff viewer and the Changes view* | yes | impossible | OpenIDEA's diff panes take no plugin menu entries, a command's editor is never a diff pane, and there is no menu point for the files of the commit view |
+| Send button in the IDE's floating selection toolbar, shown while an agent runs | *Send button at the selection* | yes | impossible | OpenIDEA editors take no plugin toolbar or button at the selection: plugin popups open centred, overlay buttons have fixed anchors |

@@ -715,22 +715,19 @@ hand.
 
 1. Select text in a text editor and open *Show Context Actions* (`⌥↵` / `Alt+Enter`) or click the bulb. The list
    contains **Hole: Send Selection to Sandbox…** whenever the selection is not empty, whether a sandbox runs or not.
-   In a read-only document the bulb does not show (the IDE's rule); `⌥↵` still lists the action.
-2. Choosing it opens the **Send to Agent** dialog (modal, centred) in the IDE window whose project holds the file
-   (the deepest open project), from its Hole tool window. For a file outside every open project, the window whose
-   Hole tool window was used last takes it (as for *Hole: Start Favourite…*):
-   - **Reference** (read-only): an `@` mention as the IDE's own *Send to Agent* writes it, `@<path>:<first>-<last>`,
-     or `@<path>:<line>` for one line; lines are 1-based, a
-     selection that ends at the start of a line leaves that line out. The path is relative to the chosen sandbox's
-     project directory when the file is inside it, else absolute.
-   - **Sandbox**: the running agent tabs of that tool window (mode *agent*, state *running*; Debug Shells and starting,
-     stopping or exited tabs do not count), shown as `<agent> · <terminal title> · <instance ID> — <folder>` (the title
-     once the agent set one); preselected is the tool window's selected tab when it is one of them, else the first.
-     **When none runs**, the dialog says *No agent is running in the Hole tool window. Start one to send a note.*,
-     the note cannot be typed and *Send* is disabled. The list is the one of the moment the dialog opened.
+2. Choosing it opens the **Send to Agent** dialog (modal, centred) in the IDE window of that editor:
+   - **Reference** (read-only): an `@` mention, `@<path>:<first>-<last>`, or `@<path>:<line>` for one line; lines
+     are 1-based, a selection that ends at the start of a line leaves that line out. The path is relative to the
+     chosen sandbox's project directory when the file is inside it, else absolute.
+   - **Sandbox**: the running agent tabs of that window's Hole tool window (mode *agent*, state *running*; Debug
+     Shells and starting, stopping or exited tabs do not count), shown as
+     `<agent> · <terminal title> · <instance ID> — <folder>` (the title once the agent set one); preselected is the
+     tool window's selected tab when it is one of them, else the first. **When none runs**, the dialog says *No
+     agent is running in the Hole tool window. Start one to send a note.*, the note cannot be typed and *Send* is
+     disabled. The list is the one of the moment the dialog opened.
    - **Note**: a text area with the focus, at most 8,192 characters (UTF-16 code units); it may be empty, then only
      the reference is sent.
-   - **Send** (`⌘↵` / `Ctrl+Enter`); `Escape` or the IDE's Close cancels.
+   - **Send** (`⌘↵` / `Ctrl+Enter`); `Escape` or closing the dialog cancels.
 3. *Send* types into the chosen tab, as one bracketed paste, and presses Enter:
    ```
    <reference>
@@ -738,55 +735,64 @@ hand.
    ```
    Line breaks are sent as LF; control characters other than LF and TAB are removed from the note and the path. The
    dialog closes and the tool window comes to the front with that tab selected.
-4. Nothing is typed, and a warning notification *Note not sent* says why, when (the dialog has closed, so the note is
-   lost)
+4. Nothing is typed, and the user is told why, when
    - the tab ended or restarted meanwhile (another instance ID): *The sandbox <id> is no longer running.*
    - the program in the tab has not asked for bracketed paste (the agent is still starting, or the tab is not at an
      agent's input): *The agent in <id> is not ready for input.*
 
-   When the plugin does not confirm the send within 10 s, the dialog stays open and a warning *Note not confirmed*
-   asks to check the sandbox before sending again (a late answer may still deliver it). A file path longer than
-   4,096 bytes is refused.
+   When the send is not confirmed within 10 s, the dialog stays open and a warning *Note not confirmed* asks to
+   check the sandbox before sending again (the note may still arrive). A file path longer than 4,096 bytes is
+   refused.
 
 Text already typed in the agent's input goes out together with the note. Claude Code queues a message sent while it
 works; Codex takes it as steering. A file outside the project directory is referenced by its host path, which means
 something inside the sandbox only when a library mounts it at the same path.
 
-> **OpenIDEA:** a new section (the IntelliJ plugin has no such action). The action is a code action without a kind,
-> offered by the plugin for every language. A picked action is resolved without an IDE window, where the plugin
-> cannot open a dialog, so the code posts an event to the tool window, which opens the dialog in its own window. The
-> code knows no sandboxes, and an editor's provider call must answer within 50 ms, so the action is offered for every
-> selection and the tool window decides in the dialog. When no Hole tool window has been opened since the IDE started,
-> no page takes the event and picking the action does nothing (no sandbox can run then either). The diff viewer
-> offers no plugin actions, so the action is not available there.
+> **OpenIDEA:** the action is a code action without a kind, offered by the plugin for every language; in a read-only
+> document the bulb does not show (the IDE's rule), `⌥↵` still lists the action. The `@` mention is written as the
+> IDE's own *Send to Agent* writes it. A picked action is resolved without an IDE window, where the plugin cannot open
+> a dialog, so the code posts an event to the tool windows, and the Hole tool window of the IDE window whose project
+> holds the file (the deepest open project) opens the dialog in its own window; for a file outside every open project
+> the window whose Hole tool window was used last takes it (as for *Hole: Start Favourite…*). The code knows no
+> sandboxes, and an editor's provider call must answer within 50 ms, so the action is offered for every selection and
+> the tool window decides in the dialog. When that Hole tool window has not been opened since the IDE started, no
+> page takes the event and picking the action does nothing (no sandbox can run then either). A refusal of step 4
+> arrives as a warning notification *Note not sent* after the dialog has closed, so the note is lost; *Note not
+> confirmed* means that the plugin's code did not answer in time (a late answer may still deliver the note). The
+> dialog has no Cancel button; the IDE draws its Close. The diff viewer offers no plugin actions, so the action is not
+> available there.
+
+> **OpenIDEA:** a project opened through a symbolic link gets absolute references: Hole lists the sandbox's project
+> directory by its real path, while the IDE gives the file's path through the link, so the file is not recognised as
+> inside it.
 
 ### Send files to the agent
 
 Files and folders selected in the Project view, or the file of an editor tab, go to the agent the same way.
 
 1. The context menus of the Project view, of an editor tab and of the editor have **Send to Hole…** (with the Hole
-   tool window's icon), in the plugins' group below the IDE's own *Send to Agent* (the IDE decides the place). In the
-   editor it sends the selected lines (the first selection) like *Hole: Send Selection to Sandbox…*, or the file
-   without lines when nothing is selected; without the optional `editor.read` permission it always sends the file.
-   It is also in Find Action, where it acts on the focused editor like the editor's menu, and with none only says
-   *Select files or folders in the Project view, or text in an editor, to send them to a sandbox.*
-2. Choosing it brings the Hole tool window of that IDE window to the front and opens the **Send to Agent** dialog
-   there, as for a selection, with these differences:
+   tool window's icon). In the editor it sends the selected lines (the first selection) like *Hole: Send Selection
+   to Sandbox…*, or the file without lines when nothing is selected. It is also in Find Action, where it acts on the
+   focused editor like the editor's menu, and with nothing to send only says *Select files or folders in the Project
+   view, or text in an editor, to send them to a sandbox.*
+2. Choosing it opens the **Send to Agent** dialog, as for a selection, with these differences:
    - **Reference** (read-only) for one file or folder, **References** (read-only, up to four lines, then it scrolls)
      for more: one `@` mention per line, `@<path>`, relative to the chosen sandbox's project directory when inside
      it, else absolute. A folder ends with `/`; the project directory itself is `@./`. There are no line numbers.
    - The note's placeholder speaks of *these files*.
-3. *Send* types the mentions, one per line, and the note under them, as one bracketed paste followed by Enter; everything
-   else (cleaning, refusals, *Note not sent*) is as for a selection.
+3. *Send* types the mentions, one per line, and the note under them, as one bracketed paste followed by Enter;
+   everything else (cleaning, refusals) is as for a selection.
 
 At most 100 files and folders whose absolute paths take at most 8 KiB together go at once (about 60 files of a deep
 source tree); with more, a warning says *Too many files to send at once: select at most 100 files and folders, with
-paths of at most 8 KiB together.* and no dialog opens. A tool window that was never opened
-since the IDE started comes up empty, and the dialog does not open (no sandbox can run there yet).
+paths of at most 8 KiB together.* and no dialog opens.
 
-> **OpenIDEA:** a new section. The command gets the selection through `Invocation::selected_paths`, and runs with the
-> IDE window, so it reveals the tool window there; the dialog still opens from the tool window page, which alone knows
-> the sandboxes.
+> **OpenIDEA:** the command gets the selection through `Invocation::selected_paths`. The entry sits in the plugins'
+> group of the menus, below the IDE's own *Send to Agent* (the IDE decides the place). Reading the editor's lines
+> needs the optional `editor.read` permission; without it *Send to Hole…* always sends the file without lines. The
+> command runs with the IDE window, so it first brings the Hole tool window of that window to the front; the dialog
+> still opens from the tool window page, which alone knows the sandboxes. A tool window that was never opened since
+> the IDE started comes up empty, and the dialog does not open (no sandbox can run there yet).
 
 ### Opening files
 
