@@ -18,7 +18,9 @@ say so instead of improvising.
 4. Update in the same change: `documentation/developer/specification.md` (shared body + this plugin's platform
    notes), `README.md` for user-visible features, `documentation/developer/` for developer-facing changes.
 5. Do not touch `documentation/developer/parity.md`; the orchestrator updates both copies at the end.
-6. Run the full build and test command of this repo and make it pass.
+6. Run the full build and test command of this repo and make it pass — for the IntelliJ plugin on both platforms
+   (`LC_ALL=C.UTF-8 ./gradlew test` and the same with `-PplatformVersion=<runIdeVersion>`); report every failure with
+   its cause.
 7. Do not commit. Do not write an ADR and do not delete the plan.
 
 Return: files changed, the test command and its result (counts), anything left undone and why.

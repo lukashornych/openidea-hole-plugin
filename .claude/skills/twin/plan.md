@@ -45,11 +45,14 @@ Write **one** plan and save it byte-identical to `documentation/plans/{slug}.md`
    IntelliJ spec, `> **OpenIDEA:**` in the OpenIDEA spec), and any platform-only section with its reason.
 3. **IntelliJ implementation** — files, tests (fake `hole`, integration over mocks, a regression test for a bug fix),
    docs (`specification.md`, `README.md`, `documentation/developer/`). For a side that is already done: "done in
-   `<sha>`" and nothing else.
+   `<sha>`" plus its specification edits from section 2 (compromises moved into its platform notes, stale "the other
+   plugin has no such …" sentences removed).
 4. **OpenIDEA implementation** — the same for the other plugin.
 5. **Parity** — the exact ledger row(s) after the work.
 6. **Facts carried over from the analyses** — everything the analyses held that a later ADR needs (rejected options
    and why they lost, measurements), because the analyses are deleted once this plan is approved.
-7. **Open questions**.
+7. **Open questions** — each with your recommended answer, so the developer can approve quickly.
+
+No effort estimates unless the request asks for one.
 
 Return the plan path(s) and a short summary of each implementation section.

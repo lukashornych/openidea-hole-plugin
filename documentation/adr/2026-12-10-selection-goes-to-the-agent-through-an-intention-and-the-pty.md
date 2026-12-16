@@ -1,7 +1,7 @@
 ---
 title: A selection goes to the agent through an always-offered intention, a dialog of the file's window and a bracketed paste into the PTY
 date: 2026-12-10
-updated: 2026-12-16 12:00
+updated: 2026-12-16 14:00
 status: accepted
 kind: feature
 issues: []
@@ -9,7 +9,7 @@ prs: []
 areas: [crates/hole-core/src/note.rs, crates/hole-plugin/src/notes.rs, crates/hole-plugin/src/router/notes.rs, crates/hole-plugin/src/protocol.rs, web-src/src/session/note.ts, web-src/src/session/noteDelivery.ts, web-src/src/dialogs/SendNoteDialog.tsx, web-src/src/main.tsx, web-src/src/protocol.ts, plugin.toml, tests/protocol]
 supersedes: []
 superseded-by: []
-relates: [2026-12-08-openidea-plugin-is-a-stateless-component-with-a-page-that-owns-the-sandboxes, 2026-12-09-pages-port-openidea-controls-and-draw-their-own-popups]
+relates: [2026-12-08-openidea-plugin-is-a-stateless-component-with-a-page-that-owns-the-sandboxes, 2026-12-09-pages-port-openidea-controls-and-draw-their-own-popups, 2026-12-16-both-plugins-developed-together-through-the-twin-skill]
 ---
 
 # A selection goes to the agent through an always-offered intention, a dialog of the file's window and a bracketed paste into the PTY
