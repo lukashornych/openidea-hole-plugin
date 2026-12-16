@@ -1,7 +1,7 @@
 ---
 title: A selection goes to the agent through an always-offered intention, a dialog of the file's window and a bracketed paste into the PTY
 date: 2026-12-10
-updated: 2026-12-10 09:13
+updated: 2026-12-16 12:00
 status: accepted
 kind: feature
 issues: []
@@ -174,6 +174,9 @@ code would open the dialog directly.
   why the code cannot know the tabs, and why the tool window types the note.
 - [2026-12-09 — pages port OpenIDEA controls](2026-12-09-pages-port-openidea-controls-and-draw-their-own-popups.md):
   the dialog follows its kit (no page Cancel; the IDE draws Close).
+- IntelliJ plugin ADR `2026-12-16-selection-and-files-go-to-the-agent-through-the-terminal.md`
+  (jetbrains-ide-hole-plugin): the port of this feature; which of the choices here are OpenIDEA compromises, and the
+  diff viewer, Changes view and selection toolbar button this platform cannot offer.
 
 ## Timeline
 

@@ -143,6 +143,6 @@ Report; change nothing.
   / `> **OpenIDEA:**`) or a **platform-only** section is not. When unsure, ask — never assume a feature is a platform
   compensation.
 - Ledger statuses: `yes`, `missing` (business, to port), `native` (the IDE does it, nothing to build), `impossible`
-  (the platform does not allow it). A ported feature flips `missing` → `yes`; a new shared feature adds a row; a
-  platform-only feature adds a row with `native` / `impossible` on the other side and the reason.
+  (the platform does not allow it). A ported feature's row is removed (business behaviour both plugins have is
+  not listed); a platform-only feature adds a row with `native` / `impossible` on the other side and the reason.
 - The ledger is identical in both repos: whoever changes it writes both copies.
